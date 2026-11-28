@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review · {{ job.source_files|join(', ') }}</title>
+<style>
+  :root{--bg:#eef2f7;--ink:#172231;--muted:#5d6d80;--line:#dbe3ec;--accent:#1f6feb;--ok:#16855a;--warn:#b56a0b;--bad:#c53d3d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  header{background:#10243a;color:#fff;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{margin:0;font-size:18px}
+  header .meta{color:#b4c9de;font-size:12px;margin-top:3px}
+  .actions,.tabs,.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  a.btn,button{background:#254a70;color:#fff;border:1px solid #3b658e;border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+  a.btn.primary{background:var(--accent);border-color:var(--accent)}
+  button.light{background:#f6f8fb;color:var(--ink);border-color:var(--line);font-size:12px;padding:5px 11px}
+  button.light.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  main{max-width:1600px;margin:14px auto;padding:0 16px}
+  .warning{background:#fff4dc;border:1px solid #efd596;border-radius:10px;padding:10px 14px;margin-bottom:10px}
+  .progress{margin:0 0 12px;color:var(--muted)}
+  .layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:16px;align-items:start}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;min-width:0}
+  .viewer{padding:12px;position:sticky;top:10px}
+  .scroll{max-height:84vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:10px}
+  .sheet{position:relative}
+  .sheet img{display:block;width:100%}
+  .sheet svg{position:absolute;inset:0;width:100%;height:100%}
+  polygon{fill:transparent;stroke-width:2;vector-effect:non-scaling-stroke;cursor:pointer}
+  polygon.waiting{stroke:var(--warn);fill:rgba(230,150,20,.10)}
+  polygon.done{stroke:var(--ok);fill:rgba(20,140,90,.10)}
+  polygon.empty{stroke:transparent}
+  polygon.selected{stroke:var(--accent);stroke-width:4;fill:rgba(31,111,235,.18)}
+  .list{padding:10px 0 0}
+  .list .filters{padding:0 14px 10px;border-bottom:1px solid var(--line)}
+  #fields{max-height:80vh;overflow:auto}
+  .group{padding:9px 14px 3px;font-weight:700;color:var(--muted);direction:rtl;background:#f7f9fb}
+  .field{padding:11px 14px;border-bottom:1px solid #edf1f5}
+  .field.selected{background:#eef5ff}
+  .head{display:flex;justify-content:space-between;gap:10px;flex-direction:row-reverse}
+  .label{direction:rtl;font-size:16px;font-weight:600}
+  .label small{display:block;color:var(--muted);font-weight:400;font-size:12px;direction:ltr;text-align:right}
+  .badge{font-size:11px;border-radius:999px;padding:3px 9px;height:max-content;white-space:nowrap;font-weight:700;background:#eef1f5;color:var(--muted)}
+  .badge.done{background:#e5f5ed;color:var(--ok)}
+  .badge.waiting{background:#fff2dc;color:var(--warn)}
+  .badge.unread{background:#fde9e9;color:var(--bad)}
+  .crops img{display:block;max-width:100%;max-height:190px;margin:7px 0 0 auto;border:1px solid var(--line);border-radius:6px}
+  .body{display:flex;gap:8px;margin-top:8px;align-items:flex-start}
+  .body input[type=text],.body textarea,.body select{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:15px;background:#fbfcfe}
+  .options{flex:1;display:flex;flex-wrap:wrap;gap:6px;direction:rtl}
+  .options label{border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+  .issues{color:var(--bad);font-size:12px;margin-top:5px}
+  .none{padding:26px;color:var(--muted)}
+  @media(max-width:950px){.layout{grid-template-columns:minmax(0,1fr)}.viewer{position:static}.scroll{max-height:55vh}#fields{max-height:none}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Check the extracted fields</h1>
+    <div class="meta">{{ job.source_files|join(', ') }} · reader: {{ job.backend }}</div></div>
+  <div class="actions">
+    <a class="btn" href="/">← Dashboard</a>
+    <a class="btn export" href="/api/jobs/{{ job.job_id }}/export/json">JSON</a>
+    <a class="btn export" href="/api/jobs/{{ job.job_id }}/export/docx">Word</a>
+    <a class="btn export primary" href="/api/jobs/{{ job.job_id }}/export/pdf">Filled PDF ↓</a>
+    <button id="delete">Delete job</button>
+  </div>
+</header>
+<main>
+  {% for warning in job.warnings %}<div class="warning">{{ warning }}</div>{% endfor %}
+  <p class="progress" id="progress"></p>
+  <div class="layout">
+    <section class="card viewer">
+      <div class="tabs" id="tabs"></div>
+      <div class="scroll" id="scroll"><div class="sheet"><img id="image" alt="aligned scan"><svg id="overlay" preserveAspectRatio="none"></svg></div></div>
+    </section>
+    <section class="card list">
+      <div class="filters" id="filters"></div>
+      <div id="fields"></div>
+    </section>
+  </div>
+</main>
+<script>
+const JOB = {{ job|tojson }};
+const state = {page: 0, filter: 'found', selected: null};
+const $ = id => document.getElementById(id);
+// Everything is built with textContent: scanned or typed text is never treated as HTML.
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith('on')) node[key] = value;
+    else if (value !== null && value !== false) node.setAttribute(key, value === true ? '' : value);
+  }
+  node.append(...children);
+  return node;
+}
+const page = () => JOB.pages[state.page];
+const hasValue = f => f.value.length > 0;
+const status = f => f.reviewed ? 'done' : f.source === 'empty' ? 'empty' : 'waiting';
+
+function progress() {
+  const all = JOB.pages.flatMap(p => p.fields);
+  const waiting = all.filter(f => status(f) === 'waiting').length;
+  const done = all.filter(f => f.reviewed).length;
+  $('progress').textContent = `${done} confirmed · ${waiting} found on the scan still to check. ` +
+    'The PDF and Word files contain confirmed values only.';
+}
+
+function tabs() {
+  $('tabs').replaceChildren(...JOB.pages.map((p, i) => el('button', {
+    class: 'light' + (i === state.page ? ' active' : ''),
+    onclick: () => { state.page = i; state.selected = null; render(); }
+  }, p.recognised ? `${p.n} · form ${p.form_id}, p.${p.form_page}` : `${p.n} · unknown`)));
+}
+
+function overlay() {
+  const p = page(), svg = $('overlay');
+  $('image').src = `/file/${JOB.job_id}/${p.image.replace(/\.png$/, '')}.png`;
+  svg.setAttribute('viewBox', `0 0 ${p.size[0]} ${p.size[1]}`);
+  svg.replaceChildren(...p.fields.flatMap(f => f.quads.map(quad => {
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+    shape.setAttribute('points', quad.map(q => q.join(',')).join(' '));
+    shape.setAttribute('class', status(f) + (f.id === state.selected ? ' selected' : ''));
+    shape.onclick = () => select(f.id, true);
+    return shape;
+  })));
+}
+
+function select(id, fromImage) {
+  state.selected = id;
+  const field = page().fields.find(f => f.id === id);
+  if (fromImage && state.filter !== 'all' && status(field) === 'empty') state.filter = 'all';
+  overlay(); list();
+  document.querySelector(`.field[data-id="${id}"]`)?.scrollIntoView({block: 'nearest'});
+}
+
+async function save(field, value, reviewed) {
+  const response = await fetch(`/api/jobs/${JOB.job_id}/field`, {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: field.id, value, reviewed})});
+  const data = await response.json().catch(() => ({error: 'The server did not answer.'}));
+  if (!response.ok) { alert(data.error); return; }
+  Object.assign(field, data.field);
+  const top = $('fields').scrollTop;
+  overlay(); list(); progress();
+  $('fields').scrollTop = top;
+}
+
+function editor(f) {
+  if (f.kind === 'checks') {
+    const box = el('div', {class: 'options'}, ...f.options.map(option => el('label', {},
+      el('input', {type: f.multi ? 'checkbox' : 'radio', name: f.id, value: option,
+                   checked: f.value.includes(option) && (f.multi || f.value.length === 1)}), ' ' + option)));
+    return [box, () => [...box.querySelectorAll('input:checked')].map(i => i.value)];
+  }
+  if (f.kind === 'code') {
+    const input = el('select', {dir: 'rtl'}, el('option', {value: ''}, '— empty —'),
+      ...f.options.map(o => el('option', {value: o.value}, o.value === o.label ? o.value : `${o.value} - ${o.label}`)));
+    input.value = f.value;
+    return [input, () => input.value];
+  }
+  const large = f.kind === 'box' && !['date', 'number', 'mark'].includes(f.type) || f.quads.length > 1;
+  const input = large ? el('textarea', {rows: Math.max(2, f.quads.length), dir: 'auto'}) : el('input', {type: 'text', dir: 'auto'});
+  input.value = f.value;
+  return [input, () => input.value];
+}
+
+function row(f) {
+  const [control, read] = editor(f);
+  const kind = f.reviewed ? ['done', 'confirmed'] : f.source === 'unread' ? ['unread', 'type it in'] :
+    f.source === 'empty' ? ['', 'looks empty'] : ['waiting', 'check'];
+  const node = el('div', {class: 'field' + (f.id === state.selected ? ' selected' : ''), 'data-id': f.id},
+    el('div', {class: 'head'},
+      el('div', {class: 'label'}, f.label, ...(f.french ? [el('small', {}, f.french)] : [])),
+      el('span', {class: 'badge ' + kind[0]}, kind[1])),
+    el('div', {class: 'crops'}, ...f.quads.map((_, i) => el('img', {loading: 'lazy', alt: '',
+      src: `/file/${JOB.job_id}/crop/${f.id}/${i}.png`}))),
+    el('div', {class: 'body'}, control,
+      el('button', {onclick: () => save(f, read(), !f.reviewed || JSON.stringify(read()) !== JSON.stringify(f.value))},
+         f.reviewed ? 'Reopen / save' : 'Confirm')),
+    ...(f.issues.length ? [el('div', {class: 'issues'}, f.issues.join(' · '))] : []));
+  // Tick boxes: one crop per option is noise; show the page region instead.
+  if (f.kind === 'checks') node.querySelector('.crops').remove();
+  node.querySelector('.body').onfocusin = () => {
+    if (state.selected !== f.id) { state.selected = f.id; overlay();
+      document.querySelectorAll('.field').forEach(n => n.classList.toggle('selected', n === node)); }
+  };
+  node.querySelector('.head').onclick = () => select(f.id);
+  return node;
+}
+
+function list() {
+  const p = page();
+  const filters = {found: ['Found on scan', f => f.source !== 'empty' || hasValue(f)],
+                   todo: ['To check', f => status(f) === 'waiting'], all: ['All fields', () => true]};
+  $('filters').replaceChildren(...Object.entries(filters).map(([key, [name, test]]) => el('button', {
+    class: 'light' + (key === state.filter ? ' active' : ''), onclick: () => { state.filter = key; list(); }
+  }, `${name} (${p.fields.filter(test).length})`)));
+  let group = '';
+  const nodes = [];
+  for (const f of p.fields.filter(filters[state.filter][1])) {
+    if (f.group !== group) { group = f.group; if (group) nodes.push(el('div', {class: 'group'}, group)); }
+    nodes.push(row(f));
+  }
+  if (!nodes.length) nodes.push(el('div', {class: 'none'}, !p.recognised
+    ? 'This page matches no known form. Rescan it flat and complete, or choose the form on the dashboard.'
+    : 'Nothing here. Choose “All fields” to type a value the scan check missed.'));
+  $('fields').replaceChildren(...nodes);
+}
+
+document.querySelectorAll('a.export').forEach(link => link.addEventListener('click', event => {
+  const waiting = JOB.pages.flatMap(p => p.fields).filter(f => status(f) === 'waiting').length;
+  if (waiting && !link.href.endsWith('json') &&
+      !confirm(`${waiting} fields are not confirmed and will be left blank. Export anyway?`)) event.preventDefault();
+}));
+$('delete').onclick = async () => {
+  if (!confirm('Delete this job, its scans and its values?')) return;
+  const response = await fetch(`/api/jobs/${JOB.job_id}`, {method: 'DELETE'});
+  if (response.ok) location.href = '/'; else alert('Could not delete the job.');
+};
+function render() { tabs(); overlay(); list(); progress(); $('scroll').scrollTop = 0; $('fields').scrollTop = 0; }
+render();
+</script>
+</body>
+</html>

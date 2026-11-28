@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form digitization · رقمنة الاستمارات</title>
+<style>
+  :root{--bg:#f4f6f9;--ink:#16222e;--muted:#66748a;--line:#dfe5ec;--accent:#1f6feb;--ok:#1e8e5a;--warn:#c47b10;--card:#fff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  header{background:#10243a;color:#fff;padding:26px 32px}
+  header h1{margin:0;font-size:25px;letter-spacing:.2px}
+  header p{margin:6px 0 0;color:#adc2d8}
+  .badge{display:inline-block;background:#1b4b7a;color:#d9ecff;border:1px solid #2c669c;border-radius:999px;padding:3px 11px;font-size:12px;margin-left:10px;vertical-align:middle}
+  main{max-width:1080px;margin:26px auto;padding:0 18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 4px 18px rgba(20,40,65,.04);margin-bottom:22px}
+  h2{font-size:18px;margin:0 0 18px}
+  form.upload{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:16px;align-items:end}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
+  input[type=file],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;color:var(--ink);font:inherit}
+  button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:11px 18px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(.94)}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:20px}
+  .step{border:1px solid var(--line);border-radius:11px;padding:14px;background:#fbfcfe}
+  .step b{display:block;color:var(--accent);font-size:12px;margin-bottom:4px}
+  .step span{color:var(--muted);font-size:13px}
+  .note{background:#fff8e8;border:1px solid #f1dfb4;color:#6b531d;border-radius:11px;padding:14px 16px;font-size:13px;margin-top:18px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);font-size:14px}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  a{color:var(--accent);text-decoration:none;font-weight:600}
+  a:hover{text-decoration:underline}
+  .pill{font-size:11px;background:#eef3fb;color:#315b8b;border-radius:999px;padding:3px 9px}
+  .empty{color:var(--muted);padding:18px 0}
+  .ar{font-family:"Noto Naskh Arabic","Traditional Arabic",serif;direction:rtl}
+  @media(max-width:800px){form.upload,.steps{grid-template-columns:minmax(0,1fr)}header{padding:20px 16px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Form digitization <span class="ar">رقمنة الاستمارات</span><span class="badge">Local processing only</span></h1>
+  <p>Scan a paper form → match it to its blank template → read the fields → review before autofill.</p>
+  <p style="margin-top:10px;font-size:12px"><a style="color:#cfe4ff" href="/api/database.sqlite">Download SQLite records ↓</a>{% if auth_enabled %} · <a style="color:#cfe4ff" href="/logout">Sign out ({{ session.get('user','') }})</a>{% endif %}</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Process a scan</h2>
+    <form class="upload" action="/api/process" method="post" enctype="multipart/form-data">
+      <div><label for="file">PDF or images (select all pages)</label><input id="file" name="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp" required></div>
+      <div><label for="template">Form</label><select id="template" name="template">
+        <option value="auto">Detect automatically</option>
+        {% for f in forms %}<option value="{{ f.id }}">{{ f.id }} · {{ f.title }}</option>{% endfor %}
+      </select></div>
+      <div><label for="backend">Text reader</label><select id="backend" name="backend">
+        <option value="auto">Automatic</option>
+        <option value="manual">I will type the values</option>
+        <option value="tesseract">Tesseract (printed text only)</option>
+        {% if has_endpoint %}<option value="http">Local handwriting server</option>{% endif %}
+      </select></div>
+      <button type="submit">Start →</button>
+    </form>
+    <div class="steps">
+      <div class="step"><b>01 · MATCH</b><span>Each page is matched to its blank form, even if it is turned or slightly tilted.</span></div>
+      <div class="step"><b>02 · DETECT</b><span>Only areas that differ from the blank form are treated as written fields or ticks.</span></div>
+      <div class="step"><b>03 · REVIEW</b><span>An administrator checks each value beside the scan before exporting the filled document.</span></div>
+    </div>
+    <div class="note"><b>Privacy:</b> scans of children's social and psychological files stay on this machine. For handwriting, point <code>OCR_ENDPOINT</code> to a model on your own network; nothing is sent to a public OCR service.</div>
+  </section>
+
+  <section class="card">
+    <h2>Recent jobs</h2>
+    {% if jobs %}
+    <div style="overflow-x:auto"><table><thead><tr><th>Date (UTC)</th><th>Files</th><th>Forms</th><th>Pages</th><th>Fields found</th><th>To check</th><th></th></tr></thead><tbody>
+      {% for job in jobs %}
+      <tr><td>{{ job.created }}</td><td>{{ job.files }}</td><td dir="auto">{{ job.forms }}</td><td>{{ job.pages }}</td><td>{{ job.found }}</td><td>{{ job.waiting }}</td><td><a href="/review/{{ job.job_id }}">Open →</a></td></tr>
+      {% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty">No scans processed yet. Upload one above, or try a test page from <code>samples/</code>.</div>{% endif %}
+  </section>
+</main>
+</body>
+</html>

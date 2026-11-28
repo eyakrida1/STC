@@ -1,0 +1,58 @@
+{
+  "sample_04_p1.jpg": {
+    "opened_on": "16/09/2010",
+    "first_name": "مركز الدفاع",
+    "cin": "76859338",
+    "birth_place": "شارع الحبيب بورقيبة",
+    "birth_place_code": "75129026",
+    "phone": "74393937",
+    "milieu": "1",
+    "other_body": "Rue de la gare",
+    "requested_service": "Siliana",
+    "problem": "Siliana",
+    "delinquent_other": "مركز الدفاع",
+    "offence_other": "جيدة"
+  },
+  "sample_04_p2.jpg": {
+    "father_first_name": "Amine Ben Salah",
+    "father_last_name": "يواظب على الحضور",
+    "father_origin": "سليانة",
+    "father_birth": "Amine Ben Salah",
+    "father_address": "شارع الحبيب بورقيبة",
+    "father_phone": "51193400",
+    "father_milieu": "2",
+    "father_notes": "جيدة",
+    "mother_first_name": "جيدة",
+    "mother_last_name": "يواظب على الحضور",
+    "mother_origin": "Amine Ben Salah",
+    "mother_birth": "Siliana",
+    "mother_milieu": "2",
+    "mother_notes": "فاطمة الزهراء"
+  },
+  "sample_04_p3.jpg": {
+    "housing_type": "2",
+    "rooms": "89222221",
+    "basic_services": "2",
+    "wardrobes": "2",
+    "table": "1",
+    "chairs": "2",
+    "financial_status": "2",
+    "income_other": "مركز الدفاع",
+    "monthly_income": "44888850",
+    "expenses": "80288507",
+    "affiliation_no": "5769185",
+    "family_other": "فاطمة الزهراء",
+    "rel_parents": "1",
+    "rel_mother": "3",
+    "rel_siblings": "5",
+    "rel_child": "4"
+  },
+  "sample_04_p4.jpg": {
+    "report_to_delegate": [
+      "إشعار مندوب الطفولة"
+    ],
+    "report_date": "13/07/2019",
+    "report_other": "السنة السادسة",
+    "survey_date": "13/01/2010"
+  }
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Form digitization</title>
+<style>
+ body{margin:0;background:#eef2f7;color:#172231;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
+ .card{background:#fff;border:1px solid #dbe3ec;border-radius:14px;padding:30px;width:360px;box-shadow:0 8px 30px rgba(20,40,65,.08)}
+ h1{font-size:20px;margin:0 0 4px}.sub{color:#6b7a8d;font-size:13px;margin-bottom:22px}
+ label{display:block;font-size:12px;color:#6b7a8d;font-weight:600;margin:12px 0 5px}
+ input{width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #dbe3ec;border-radius:8px;font:inherit;background:#fbfcfe}
+ button{width:100%;margin-top:20px;background:#1f6feb;color:#fff;border:0;border-radius:8px;padding:11px;font:inherit;font-weight:600;cursor:pointer}
+ .error{background:#fde9e9;color:#a33030;border-radius:8px;padding:9px 11px;font-size:13px}
+ .note{margin-top:18px;color:#6b7a8d;font-size:12px}
+</style></head>
+<body>
+<form class="card" method="post">
+  <h1>Form digitization</h1>
+  <div class="sub">Sign in to review scanned forms · تسجيل الدخول</div>
+  {% with messages = get_flashed_messages() %}{% for message in messages %}<div class="error">{{ message }}</div>{% endfor %}{% endwith %}
+  <label for="username">Username</label><input id="username" name="username" autocomplete="username" required>
+  <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+  <div class="note">Local demo credentials: <b>admin</b> / <b>local-demo</b>. Set <code>APP_PASSWORD</code> and <code>APP_SECRET</code> before real use.</div>
+</form>
+</body></html>

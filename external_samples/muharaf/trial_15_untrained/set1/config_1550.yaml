@@ -1,0 +1,147 @@
+network:
+  hw:
+    char_set_path: trials/charset.json
+    cnn_out_size: 1024
+    input_height: 60
+    num_of_channels: 3
+    num_of_outputs: 164
+    transfer_path: trials/pretrained/hw.pt
+    use_instance_norm: true
+  lf:
+    look_ahead_matrix: null
+    step_bias: null
+  lm:
+    beam: 8
+    fst_path: ../hwn5-comp-2017/data/comp_lm/data/graph/HCLG.fst
+    mdl_path: ../hwn5-comp-2017/data/comp_lm/data/lang_test/basic.mdl
+    phones_path: ../hwn5-comp-2017/data/comp_lm/data/lang_test/phones.txt
+    words_path: ../hwn5-comp-2017/data/comp_lm/data/graph/words.txt
+  sol:
+    base0: 16
+    base1: 16
+post_processing:
+  lf_nms_range:
+  - 0
+  - 6
+  lf_nms_threshold: 0.5
+  sol_threshold: 0.1
+pretraining:
+  hw:
+    batch_size: 8
+    images_per_epoch: 2000
+    learning_rate: 0.0002
+    log_file: trials/trial_15_untrained/set1/pretrain_hw_log.csv
+    stop_after_no_improvement: 40
+  lf:
+    batch_size: 1
+    images_per_epoch: 400
+    learning_rate: 0.0001
+    log_file: trials/trial_15_untrained/set1/pretrain_lf_log.csv
+    stop_after_no_improvement: 40
+  pretrained_path: trials/trial_15_untrained/set1/snapshot_1550/init/
+  snapshot_path: trials/trial_15_untrained/set1/snapshot_1550/pretrain/
+  sol:
+    alpha_alignment: 0.1
+    alpha_backprop: 0.1
+    batch_size: 1
+    crop_params:
+      crop_size: 256
+      prob_label: 0.5
+    images_per_epoch: 2000
+    learning_rate: 0.0001
+    log_file: trials/trial_15_untrained/set1/pretrain_sol_log.csv
+    stop_after_no_improvement: 40
+    training_rescale_range:
+    - 384
+    - 640
+    validation_rescale_range:
+    - 512
+    - 512
+  training_set:
+    file_list: trials/trial_15_untrained/set1/pretrain_train_1550.json
+    img_folder: ''
+    json_folder: ''
+  validation_set:
+    file_list: trials/trial_15_untrained/set1/pretrain_valid_1550.json
+    img_folder: ''
+    json_folder: ''
+testing:
+  test_file: trials/trial_15_untrained/set1/pretrain_test_1550.json
+training:
+  alignment:
+    accept_threshold: 0.1
+    max_lines_per_image: 4
+    metric: cer
+    reset_interval: 600
+    sol_resize_width: 512
+    train_log_file: trials/trial_15_untrained/set1/log_align_train_1550.csv
+    train_refresh_groups: 10
+    validate_log_file: trials/trial_15_untrained/set1/log_align_validate_1550.csv
+    validation_post_processing:
+      lf_nms_ranges:
+      - - 0
+        - 6
+      - - 0
+        - 16
+      - - 0
+        - 20
+      lf_nms_thresholds:
+      - 0.1
+      - 0.3
+      - 0.5
+      - 0.7
+      - 0.9
+      sol_thresholds:
+      - 0.1
+      - 0.3
+      - 0.5
+      - 0.7
+      - 0.9
+  hw:
+    batch_size: 8
+    images_per_epoch: 100
+    learning_rate: 0.0002
+    log_file: trials/trial_15_untrained/set1/log_hw_1550.csv
+    refresh_interval: 3600
+    reset_interval: 259200
+    validation_subset_size: 2000
+  lf:
+    batch_size: 1
+    images_per_epoch: 100
+    learning_rate: 0.0001
+    log_file: trials/trial_15_untrained/set1/log_lf_1550.csv
+    refresh_interval: 3600
+    reset_interval: 259200
+    validation_subset_size: 100
+  snapshot:
+    best_overall: trials/trial_15_untrained/set1/snapshot_1550/best_overall/
+    best_validation: trials/trial_15_untrained/set1/snapshot_1550/best_validation/
+    current: trials/trial_15_untrained/set1/snapshot_1550/current/
+    init: trials/trial_15_untrained/set1/snapshot_1550/init/
+    pretrain: trials/trial_15_untrained/set1/snapshot_1550/pretrain/
+  sol:
+    alpha_alignment: 0.1
+    alpha_backprop: 0.1
+    batch_size: 1
+    crop_params:
+      crop_size: 256
+      prob_label: 0.5
+    images_per_epoch: 100
+    learning_rate: 0.0001
+    log_file: trials/trial_15_untrained/set1/log_sol_1550.csv
+    reset_interval: 259200
+    training_rescale_range:
+    - 384
+    - 640
+    validation_rescale_range:
+    - 512
+    - 512
+    validation_subset_size: 1000
+  training_set:
+    file_list: trials/trial_15_untrained/set1/train_1550
+    img_folder: ''
+    json_folder: ''
+  validation_set:
+    file_list: trials/trial_15_untrained/set1/valid_1550
+    img_folder: ''
+    json_folder: ''

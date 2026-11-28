@@ -1,0 +1,36 @@
+{
+  "sample_17_p1.jpg": {
+    "full_name": "Siliana",
+    "birth_date": "21/11/2022",
+    "assessment_date": "07/09/2015",
+    "psychologist": "جيدة",
+    "school_level": "السنة السادسة",
+    "stability": [
+      "هادئ"
+    ],
+    "interaction": [
+      "منعزل"
+    ],
+    "self_control": [
+      "متحكم"
+    ],
+    "rules": [
+      "متمرد"
+    ],
+    "self_image": [
+      "واثق"
+    ]
+  },
+  "sample_17_p2.jpg": {
+    "memory": [
+      "ضعيف"
+    ],
+    "learning": [
+      "ضعيف"
+    ],
+    "peers": "السنة السادسة",
+    "group_behaviour": "Rue de la gare",
+    "difficulties": "Siliana",
+    "recommendations": "Siliana"
+  }
+}

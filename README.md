@@ -1,0 +1,87 @@
+# Scanned-form digitization (Arabic / French)
+
+An administrator scans a paper form. The app recognises which form and page it is, finds
+what was written or ticked, shows each field beside the scan, and writes the **confirmed**
+values into a clean copy of the form (PDF), a Word file and JSON. It runs on your own
+computer.
+
+## Start
+
+```bash
+pip install -r requirements.txt
+python app.py                     # then open http://localhost:8000
+```
+
+Python 3.10 or newer. Try it with the pages in `samples/` (select all pages of one form).
+
+Optional text reader: Tesseract with Arabic and French
+(`sudo apt-get install tesseract-ocr tesseract-ocr-ara tesseract-ocr-fra`; on Windows use
+an installer that includes those languages and add it to PATH). Without it, values are
+typed by the administrator. For handwriting see `docs/HANDWRITING.md` and `docs/STEPS.md`.
+
+## What works, and how well
+
+| Part | Status |
+| --- | --- |
+| Mapped forms | 03, 04, 05, 06, 08, 09, 10, 11 (also reads 07), 12, 13, 14, 15, 16, 17 |
+| **Not** mapped | 01, 02 (reference documents), 18-22 (Word files), 23 (an already completed list, not a blank form) |
+| Recognising form and page; rotated pages; several files at once | Measured on artificial scans, see below |
+| Finding written fields and ticked boxes | Measured on artificial scans, see below |
+| Reading handwriting | **Not solved and not measured.** Tesseract is weak even on clean printed field text |
+| Local handwriting server (Surya) | Connection provided; never run with the real model |
+| Review screen, confirmed-only PDF / Word, JSON, SQLite, event log | Covered by tests |
+
+### Measurements (artificial scans)
+
+`python tools/evaluate.py` fills the blank pages with computer fonts, tilts, shifts, adds
+noise and turns them, then processes them. On the last full run (3 rounds, 120 pages):
+
+- form and page recognised: 120 / 120
+- filled fields detected: 1476 / 1501 (98.3 %). Most misses were short symbols
+  (`-`, `--`) in the competency table of form 11 and the small slips of form 09
+- empty fields wrongly reported as filled: 0 / 2000
+- processing time: about 6 seconds per page on 2 processor cores, without a handwriting reader
+
+**Real paper will be worse.** On a bent, speckled *blank* scan (the second copy of form 07)
+4 of 135 fields were wrongly reported as written. No filled real forms were available.
+
+## Safety
+
+- Listens on `127.0.0.1` only. For network use set `HOST`, `APP_AUTH=1`, `APP_USER`,
+  `APP_PASSWORD` (8+ characters) and `APP_SECRET`, and put HTTPS in front of it.
+- Requests from other web sites are refused; job paths are strictly checked.
+- The handwriting server address must be `localhost` or a private IP address.
+- **Not yet done:** encryption of stored scans and the database, per-user accounts,
+  retention rules, a production web server. Scans stay in `out/` until the job is deleted;
+  confirmed entries and the event log are in `out/audit.sqlite`.
+- These are children's social and psychological records. Check the legal requirements
+  (INPDP in Tunisia) before using real ones.
+
+## Layout
+
+```
+app.py                      web app
+src/formmaps.py             every field of every mapped form (edit labels here)
+src/engine.py               page recognition, alignment, ink detection
+src/pipeline.py             files -> reviewable job
+src/export.py               filled PDF, Word, JSON
+src/ocr_backends.py         Tesseract / local handwriting server / manual
+src/validate.py             date, ID, phone and number checks
+src/audit.py                SQLite records and event log
+blank_forms/                upright blank pages (300 dpi)
+tools/show_fields.py        draw the field maps on the blank pages
+tools/evaluate.py           measure recognition and detection
+tools/make_demo.py          recreate the sample scans
+tools/handwriting_server.py local model endpoint
+tools/export_training_data.py
+tests/                      python -m pytest -q   (pip install pytest)
+out/                        jobs (created when the app runs; contains personal data)
+```
+
+## Changing or adding a form
+
+1. Save each blank page upright, 2480x3508 (or 3508x2480), greyscale, as
+   `blank_forms/f<form>_<page>.png`.
+2. Add the form in `src/formmaps.py`. Coordinates are half the image pixels.
+3. Run `python tools/show_fields.py` and look at `out/field_overlays/`.
+4. Run the tests and `python tools/evaluate.py`.

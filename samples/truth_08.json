@@ -1,0 +1,57 @@
+{
+  "sample_08_p1.jpg": {
+    "full_name": "Siliana",
+    "birth_date": "09/10/2025",
+    "phone": "49903583",
+    "milieu": [
+      "غير بلدي"
+    ],
+    "school_level": "أمين بن صالح",
+    "father_job": "نجار",
+    "father_level": "نجار",
+    "mother_name": "فاطمة الزهراء",
+    "mother_job": "نجار",
+    "mother_level": "Rue de la gare",
+    "siblings_total": "31",
+    "brothers": "10",
+    "birth_rank": "34",
+    "contact_mode": [
+      "صحبة الولي"
+    ],
+    "referral_source": "السنة السادسة"
+  },
+  "sample_08_p2.jpg": {
+    "training1_field": "أمين بن صالح",
+    "training1_length": "جيدة",
+    "training1_stopped": "Siliana",
+    "training2_field": "Amine Ben Salah",
+    "training2_stopped": "جيدة",
+    "training3_field": "نجار",
+    "training3_length": "يواظب على الحضور",
+    "hobbies": [
+      "موسيقى"
+    ],
+    "practises_hobby": [
+      "لا"
+    ],
+    "free_time": [
+      "أماكن أخرى",
+      "قاعة ألعاب"
+    ],
+    "responsible": [
+      "الأب",
+      "الأخت"
+    ],
+    "needs": [
+      "الترفيه",
+      "طلبات أخرى"
+    ],
+    "knows_centre": "Rue de la gare"
+  },
+  "sample_08_p3.jpg": {
+    "motivation": [
+      "متحمس"
+    ],
+    "interview_date": "26/05/2019"
+  }
+}
