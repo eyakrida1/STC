@@ -25,15 +25,19 @@ class Page:
         self.fields.append(field)
 
     # --- builders ----------------------------------------------------------
-    def line(self, key, label, *segments, type="text", group="", french=""):
+    def line(self, key, label, *segments, type="text", group="", french="", small=False):
         """Writing on one or more dotted baselines, given as (x0, y0, x1, y1)."""
-        quads = [[(x0, y0 - 34), (x1, y1 - 34), (x1, y1 + 9), (x0, y0 + 9)]
-                 for x0, y0, x1, y1 in segments]
-        self.add(key, "line", label, segments=quads, type=type, group=group, french=french)
+        quads = []
+        for x0, y0, x1, y1, *rest in segments:
+            rise = rest[0] if rest else 34          # height above the baseline
+            drop = min(9, max(4, rise // 4))
+            quads.append([(x0, y0 - rise), (x1, y1 - rise), (x1, y1 + drop), (x0, y0 + drop)])
+        self.add(key, "line", label, segments=quads, type=type, group=group, french=french, small=small)
 
-    def box(self, key, label, *region, type="text", group="", french=""):
+    def box(self, key, label, *region, type="text", group="", french="", small=False):
         """A free writing area: (x0, y0, x1, y1) or four corner points."""
-        self.add(key, "box", label, segments=[_quad(region)], type=type, group=group, french=french)
+        self.add(key, "box", label, segments=[_quad(region)], type=type, group=group, french=french,
+                 small=small)
 
     def comb(self, key, label, x0, y0, x1, y1, type="number", group=""):
         """A row of digit cells."""
@@ -661,3 +665,6 @@ p.line("strengths", "نقاط القوة", (592, 807, 1050, 810))
 p.line("difficulties", "الصعوبات", (590, 888, 958, 889))
 p.line("recommendations", "التوصيات", (295, 972, 1020, 978),
        *[(275, y, 1153, y + 6) for y in (1040, 1097, 1155, 1211, 1269, 1326, 1383, 1440)])
+
+
+from . import formmaps_psych as _psych  # noqa: E402,F401  (adds forms 18-22)

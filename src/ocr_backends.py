@@ -176,7 +176,9 @@ class HTTPBackend(Backend):
         # No system proxy and no redirects: the scan must stay on this network.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
         try:
-            with opener.open(request, timeout=60) as response:
+            # Models running without a GPU can need much longer than the default.
+            timeout = float(os.environ.get("OCR_TIMEOUT", "60"))
+            with opener.open(request, timeout=timeout) as response:
                 data = json.loads(response.read().decode())
             return {"text": str(data.get("text", "")),
                     "confidence": float(data.get("confidence", 0.0)), "engine": self.name}

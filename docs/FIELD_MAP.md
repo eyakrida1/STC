@@ -2,9 +2,9 @@
 
 This catalogue came from reading the scans and Word files in the Google Drive
 folder. It is the reference for deciding what a "field" is in each document.
-Forms **03-17** are mapped field by field in `src/formmaps.py` (07 and 11 share one map).
-Forms 01 and 02 are reference documents. The Word forms **18-22** and the completed
-list **23** are not mapped.
+Forms **03-22** are mapped field by field: 03-17 in `src/formmaps.py` (07 and 11 share one
+map), 18-22 in `src/formmaps_psych.py`. Forms 01 and 02 are reference documents with
+nothing to fill. The completed list **23** is not mapped.
 
 | # | Document (type) | Fields / structure |
 | --- | --- | --- |
@@ -28,13 +28,13 @@ list **23** are not mapped.
 | 19 | الوضع النفسي (psychological summary) | File no., course, name, psychologist, history, family events, 4 personality levels, issues, interventions, proposals, signature and stamp |
 | 20, 21 | Individual psychological project / programme | Main and secondary issues; table: date, objectives, method or means, duration, difficulties |
 | 22 | خطة التعهد وتعديل السلوك (behaviour plan) | Identity, checklists, 10 risk behaviours with presence and priority, ABC analysis, session schedule, monthly indicators, observation log, goal ratings, final decision |
-| 23 | قائمة اسمية (completed participant list) | Ref. 2026/341, stamp date 4 Nov 2026, event اطلاق مسابقة الابتكار الاجتماعي, event date 2026/11/10, venue نزل قرطاج طالسو بقمرت, participants أيمن الفرجاوي and نجلاء ذوادي, signature, handwritten note, 2 stamps, footer contacts |
+| 23 | قائمة اسمية (completed participant list) | Reference, date, event, venue, participant names, signature, note, stamps, footer contacts |
 
 ## Scan-specific risks observed in the source files
 
 - All scans are 300 dpi, but 04, 07, 08 and 11 are faint or speckled; parts of 04 are cut off at the edge.
 - Some landscape pages are rotated sideways, not consistently in one direction.
-- The scans have no text layer; the Word files can be read directly.
+- The scans have no text layer; the files for 18-22 do.
 - Drive's built-in text extraction misreads titles (e.g. "التكويني الافرادي" → "الكوفي الأترابي").
 - Checkboxes, numbered choices, digit boxes and table cells must be detected as marks, not only as text.
 - Template quirks: 07 and 11 order their middle pages differently, 14 skips row 5, all three pages of 16 are numbered "2".

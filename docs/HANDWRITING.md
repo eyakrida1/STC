@@ -12,13 +12,12 @@ autofill geometry are fine; the weak link is only the text recognizer.
 
 ### 1. Plug in a local handwriting model (biggest immediate gain)
 
-Surya OCR supports Arabic and handwriting-style documents and reports an Arabic
-accuracy far above Tesseract on document benchmarks
-([project](https://github.com/datalab-to/surya)). It can run on your own machine.
+Surya and PaddleOCR can both run on your own machine. How they compare, licences, and how
+to measure them on your own forms are in `docs/READERS.md`.
 
 ```bash
-pip install surya-ocr            # downloads model weights on first use
-cd /home/user/ocr_digitalization
+pip install surya-ocr            # needs Docker or llama.cpp too: see STEPS.md step 6
+cd ocr_digitalization
 python3 tools/handwriting_server.py          # binds 127.0.0.1:8070
 # in a second terminal:
 OCR_BACKEND=http OCR_ENDPOINT=http://127.0.0.1:8070/recognize python3 app.py
@@ -26,8 +25,8 @@ OCR_BACKEND=http OCR_ENDPOINT=http://127.0.0.1:8070/recognize python3 app.py
 
 `tools/handwriting_server.py` accepts both the raw field crop and the
 template-subtracted ink mask; set `HW_OCR_PREFER_MASK=0` if the model does better on
-the original grayscale crop. It handles both Surya v1 (`text_lines`) and v2 (`blocks`)
-output shapes. No scan is sent off the machine.
+the original grayscale crop. It reads Surya's `blocks`
+output. No scan is sent off the machine.
 
 If Surya is not installed, the same server falls back to Tesseract, so the endpoint
 contract can be tested before downloading a large model.
@@ -52,10 +51,9 @@ HW_OCR_ENGINE=surya python3 tools/handwriting_server.py
 OCR_BACKEND=http OCR_ENDPOINT=http://127.0.0.1:8070/recognize python3 app.py
 ```
 
-Start with a GPU that has **8–12 GB VRAM**; more is better for batch speed. The first run
-downloads model weights and is slow, later runs are fast. If Surya's v2 manager tries to
-start its own server and fails, set `SURYA_DEVICE=cuda` and reinstall `vllm` per the Surya
-documentation. Keep the service bound to `127.0.0.1` — no child record leaves the PC.
+Surya also needs Docker or Podman for its vLLM server (llama.cpp without a GPU); see
+step 6 of `docs/STEPS.md`. The first run downloads model weights and is slow. Keep the
+service bound to `127.0.0.1` so no child record leaves the PC.
 
 For real handwriting test images, see `docs/HANDWRITING_DATASETS.md`.
 

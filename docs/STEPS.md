@@ -6,7 +6,7 @@ Use this on your **PC with the NVIDIA GPU**. The same steps work on CPU, just sl
 
 ## STEP 1 — Get the project onto your PC
 
-1. Download `ocr_digitalization_setup.zip` from the Arena workspace.
+1. Download the latest project zip (or clone your branch).
 2. Unzip it to a simple path, e.g. `C:\ocr\ocr_digitalization` (Windows) or
    `~/ocr_digitalization` (Linux).
 3. Open a terminal in that folder.
@@ -92,8 +92,11 @@ Expected: `True` and your GPU name. If `False`, stop and fix CUDA/PyTorch before
 pip install surya-ocr flask pillow
 ```
 
-The first run downloads model weights (large, one-time). Make sure you have ~10 GB free
-disk. If Surya asks for extra packages (`vllm`, `transformers`), install them as prompted.
+Surya runs its model in a separate server. With an NVIDIA GPU it starts a vLLM container,
+so install Docker (or Podman) with NVIDIA GPU support. Without a GPU, install llama.cpp so
+that the `llama-server` command is available. The first reading downloads the model
+(large, one-time). These steps have not been tried with the real model: see the
+[Surya instructions](https://github.com/datalab-to/surya) and `docs/READERS.md`.
 
 ---
 
@@ -196,7 +199,7 @@ fields. Keep that folder private: it contains real names and case data.
 | "403 Forbidden" | Open the app as `http://localhost:8000`, or enable the login for network use. |
 | `torch.cuda.is_available()` is `False` | Reinstall PyTorch with the matching CUDA command; check `nvidia-smi`. |
 | `/health` shows `tesseract` after a reading | Surya import failed; check the server terminal and reinstall `surya-ocr`. |
-| Page "matches no known form" | Rescan flat and complete, or choose the form. Forms 01, 02, 18-23 are not mapped. |
+| Page "matches no known form" | Rescan flat and complete, or choose the form. Forms 01, 02 and 23 are not mapped. Page 2 of forms 20 and 21 must follow page 1, or choose the form. |
 | Many empty fields shown as written | The scan is bent, dirty or dark. Rescan; leave wrong ones unconfirmed. |
 
 ---

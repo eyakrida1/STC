@@ -54,7 +54,7 @@ def fill_page(form_id: str, number: int, rng: random.Random, share: float = 0.5)
                 entry["options"] = field["options"]
         if rng.random() < share:
             if field["kind"] == "checks":
-                count = rng.randint(1, 2) if field["multi"] else 1
+                count = min(rng.randint(1, 2), len(field["options"])) if field["multi"] else 1
                 entry["value"] = rng.sample(entry["options"], count)
             else:
                 entry["value"] = sample_value(field, rng)

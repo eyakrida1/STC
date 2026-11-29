@@ -26,6 +26,7 @@ MATCH_SIDE = 1754          # long side used for feature matching
 SCAN_SIDE = 3508           # long side of a 300 dpi A4 page
 MAX_PAGES = 40
 MIN_INLIERS = 30
+QUICK_POINTS, SHORTLIST = 1200, 12
 MIN_COVERAGE = 0.50        # share of the blank form's print found in the scan
 INK_LEVEL = 145            # darker than this = pen on white paper
 MARK_LEVEL = 105           # tick boxes are shaded grey, so a mark must be darker
@@ -95,10 +96,13 @@ def _features(image: np.ndarray):
                        interpolation=cv2.INTER_AREA if factor < 1 else cv2.INTER_CUBIC)
     orb = cv2.ORB_create(nfeatures=5000, fastThreshold=10)
     points, descriptors = orb.detectAndCompute(small, None)
+    if descriptors is not None:                          # strongest points first
+        order = np.argsort([-p.response for p in points], kind="stable")
+        points, descriptors = [points[i] for i in order], descriptors[order]
     return np.float32([p.pt for p in points]), descriptors, factor
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=None)
 def blank_page(form_id: str, number: int) -> np.ndarray:
     name = FORMS[form_id]["pages"][number - 1].ref
     image = load_gray(BLANKS / name)
@@ -108,7 +112,7 @@ def blank_page(form_id: str, number: int) -> np.ndarray:
     return image
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=None)
 def _blank_features(form_id: str, number: int):
     return _features(blank_page(form_id, number))
 
@@ -128,42 +132,102 @@ def match_page(scan: np.ndarray, form_id: str | None = None) -> dict:
     if descriptors is None or len(points) < MIN_INLIERS:
         return result
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
-    candidates = []
-    for fid, form in FORMS.items():
-        if form_id and fid != form_id:
-            continue
-        for page in form["pages"]:
-            blank_points, blank_descriptors, blank_factor = _blank_features(fid, page.number)
-            pairs = matcher.knnMatch(descriptors, blank_descriptors, k=2)
-            good = [p[0] for p in pairs if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
-            if len(good) >= MIN_INLIERS:
-                candidates.append((len(good), fid, page.number, good, blank_points, blank_factor))
-    candidates.sort(key=lambda c: c[0], reverse=True)
+    pages = [(fid, page.number) for fid, form in FORMS.items()
+             if not form_id or fid == form_id for page in form["pages"]]
+
+    def good_matches(query, fid, number):
+        pairs = matcher.knnMatch(query, _blank_features(fid, number)[1], k=2)
+        return [p[0] for p in pairs if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
+
+    batches = [pages]
+    if len(pages) > SHORTLIST:
+        # Quick pass with the strongest points only, then match the likeliest pages
+        # fully. The remaining pages are tried only if none of those fits.
+        quick = descriptors[:QUICK_POINTS]
+        pages = sorted(pages, key=lambda p: len(good_matches(quick, *p)), reverse=True)
+        batches = [pages[:SHORTLIST], pages[SHORTLIST:]]
     best = None
-    for count, fid, number, good, blank_points, blank_factor in candidates[:6]:
-        if best and count < best[0]:
+    for batch in batches:
+        candidates = []
+        for fid, number in batch:
+            blank_points, _, blank_factor = _blank_features(fid, number)
+            good = good_matches(descriptors, fid, number)
+            if len(good) >= MIN_INLIERS:
+                candidates.append((len(good), fid, number, good, blank_points, blank_factor))
+        candidates.sort(key=lambda c: c[0], reverse=True)
+        for count, fid, number, good, blank_points, blank_factor in candidates[:6]:
+            if best and count < best[0]:
+                break
+            source = np.float32([points[m.queryIdx] for m in good])
+            target = np.float32([blank_points[m.trainIdx] for m in good])
+            homography, mask = cv2.findHomography(source, target, cv2.RANSAC, 3.0)
+            if homography is None:
+                continue
+            inliers = int(mask.sum())
+            if inliers < MIN_INLIERS or (best and inliers <= best[0]):
+                continue
+            blank = blank_page(fid, number)
+            full = np.diag([1 / blank_factor, 1 / blank_factor, 1]) @ homography @ np.diag([factor, factor, 1])
+            aligned = cv2.warpPerspective(scan, full, (blank.shape[1], blank.shape[0]),
+                                          flags=cv2.INTER_CUBIC, borderValue=255)
+            coverage = _coverage(blank, aligned)
+            if coverage >= MIN_COVERAGE:
+                best = (inliers, fid, number, coverage, aligned)
+        if best:
             break
-        source = np.float32([points[m.queryIdx] for m in good])
-        target = np.float32([blank_points[m.trainIdx] for m in good])
-        homography, mask = cv2.findHomography(source, target, cv2.RANSAC, 3.0)
-        if homography is None:
-            continue
-        inliers = int(mask.sum())
-        if inliers < MIN_INLIERS or (best and inliers <= best[0]):
-            continue
-        blank = blank_page(fid, number)
-        full = np.diag([1 / blank_factor, 1 / blank_factor, 1]) @ homography @ np.diag([factor, factor, 1])
-        aligned = cv2.warpPerspective(scan, full, (blank.shape[1], blank.shape[0]),
-                                      flags=cv2.INTER_CUBIC, borderValue=255)
-        coverage = _coverage(blank, aligned)
-        if coverage >= MIN_COVERAGE:
-            best = (inliers, fid, number, coverage, aligned)
     if best:
         inliers, fid, number, coverage, aligned = best
         result.update(recognised=True, form_id=fid, form_page=number, inliers=inliers,
                       coverage=round(coverage, 3),
                       aligned=_straighten(blank_page(fid, number), aligned))
     return result
+
+
+# Pages that are only an empty table: there is no printed text to recognise them by.
+GRID_PAGES = {("20", 2), ("21", 2)}
+GRID_COVERAGE = 0.80
+
+
+def _table_corners(image: np.ndarray) -> np.ndarray | None:
+    """Four corners of the largest ruled table, clockwise from the top left."""
+    dark = cv2.adaptiveThreshold(image, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 51, 15)
+    dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+    contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    hull = cv2.convexHull(max(contours, key=lambda c: np.prod(cv2.boundingRect(c)[2:])))
+    if cv2.contourArea(hull) < 0.25 * image.size:
+        return None
+    corners = cv2.approxPolyDP(hull, 0.02 * cv2.arcLength(hull, True), True)
+    if len(corners) != 4:
+        return None
+    corners = corners.reshape(4, 2).astype(np.float32)
+    centre = corners.mean(axis=0)
+    corners = corners[np.argsort(np.arctan2(*(corners - centre).T[::-1]))]
+    return np.roll(corners, -int(np.argmin(corners.sum(axis=1))), axis=0)
+
+
+def match_grid(scan: np.ndarray, form_id: str, number: int) -> dict | None:
+    """Align a table-only page by its outer border. Only call this when something
+    else (the page before it, or the administrator) says which form it belongs to."""
+    if (form_id, number) not in GRID_PAGES:
+        return None
+    blank = blank_page(form_id, number)
+    source, target = _table_corners(scan), _table_corners(blank)
+    if source is None or target is None:
+        return None
+    best = None
+    for turn in range(4):                       # the scan may be sideways or upside down
+        matrix = cv2.getPerspectiveTransform(np.roll(source, turn, axis=0), target)
+        aligned = cv2.warpPerspective(scan, matrix, (blank.shape[1], blank.shape[0]),
+                                      flags=cv2.INTER_CUBIC, borderValue=255)
+        coverage = _coverage(blank, aligned)
+        if coverage >= GRID_COVERAGE and (best is None or coverage > best[0]):
+            best = (coverage, aligned)
+    if best is None:
+        return None
+    return {"recognised": True, "form_id": form_id, "form_page": number, "inliers": 0,
+            "coverage": round(best[0], 3), "aligned": _straighten(blank, best[1])}
 
 
 def _straighten(blank: np.ndarray, aligned: np.ndarray, tile: int = 220, reach: int = 40) -> np.ndarray:
@@ -289,7 +353,7 @@ class PageInk:
                 if area >= MIN_AREA[mode] and (mode == "cell" or area / size >= 0.015):
                     ticks.append(option["value"])
             return {"written": bool(ticks), "ticked": ticks, "ink": sum(areas)}
-        mode = "mark" if field.get("type") == "mark" else kind
+        mode = "mark" if field.get("type") == "mark" or field.get("small") else kind
         shrink = 7 if kind == "code" else 0
         areas = [int((self.region(q, "text", shrink)[0] > 0).sum()) for q in field["segments"]]
         used = [i for i, area in enumerate(areas) if area >= MIN_AREA[mode] * (0.5 if i else 1)]

@@ -8,7 +8,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .engine import (MAX_PAGES, PageInk, SCALE, blank_page, match_page, read_pages,
+from .engine import (MAX_PAGES, PageInk, SCALE, blank_page, match_grid, match_page,
+                     read_pages,
                      save_png, segment_crop, text_lines)
 from .formmaps import FORMS
 from .ocr_backends import Backend, build_backend
@@ -59,8 +60,20 @@ def _field_entry(page_number: int, field: dict) -> dict:
 
 
 def process_page(scan, number: int, directory: Path, backend: Backend,
-                 form_id: str | None = None) -> dict:
+                 form_id: str | None = None, previous: dict | None = None) -> dict:
     match = match_page(scan, form_id)
+    if not match["recognised"]:
+        # A table-only page is placed by the page before it, or by the chosen form.
+        guesses = []
+        if previous and previous["recognised"]:
+            guesses.append((previous["form_id"], previous["form_page"] + 1))
+        if form_id:
+            guesses += [(form_id, page.number) for page in FORMS[form_id]["pages"]]
+        for guess in guesses:
+            found = match_grid(scan, *guess)
+            if found:
+                match = found
+                break
     image_name = f"page-{number}.png"
     page = {"n": number, "image": image_name, "recognised": match["recognised"],
             "form_id": match["form_id"], "form_page": match["form_page"],
@@ -112,7 +125,8 @@ def process_files(paths: list[str | Path], directory: str | Path, backend: Backe
         for source_page, scan in enumerate(read_pages(path), 1):
             if len(pages) >= MAX_PAGES:
                 raise ValueError(f"At most {MAX_PAGES} pages per job.")
-            page = process_page(scan, len(pages) + 1, directory, backend, form_id)
+            page = process_page(scan, len(pages) + 1, directory, backend, form_id,
+                                pages[-1] if pages else None)
             page.update(source=Path(path).name, source_page=source_page)
             pages.append(page)
         sources.append(Path(path).name)

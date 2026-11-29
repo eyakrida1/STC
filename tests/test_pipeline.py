@@ -182,3 +182,31 @@ def test_bad_upload_is_cleaned_up(client):
                            data={"file": (io.BytesIO(b"not an image"), "x.png")})
     assert response.status_code == 400
     assert not list(webapp.OUT.iterdir())
+
+
+@pytest.mark.parametrize("form_id", ["20", "21"])
+@pytest.mark.parametrize("turns", [0, 1, 2])
+def test_table_only_page_follows_the_page_before_it(tmp_path, form_id, turns):
+    first, _ = make_scan(tmp_path, form_id, 1)
+    second, truth = make_scan(tmp_path, form_id, 2, turns, share=1.0)
+    job = process_files([first, second], tmp_path / "job", build_backend("manual"))
+    page = job["pages"][1]
+    assert (page["form_id"], page["form_page"]) == (form_id, 2)
+    assert {f["key"] for f in page["fields"] if f["source"] != "empty"} == set(truth)
+
+
+def test_table_only_page_alone_is_not_guessed(tmp_path):
+    path, _ = make_scan(tmp_path, "20", 2, share=0.0)
+    job = process_files([path], tmp_path / "job", build_backend("manual"))
+    assert not job["pages"][0]["recognised"]
+
+
+@pytest.mark.parametrize("form_id,number", [("18", 3), ("19", 2), ("22", 3)])
+def test_psychology_pages_are_recognised(tmp_path, form_id, number):
+    path, truth = make_scan(tmp_path, form_id, number)
+    job = process_files([path], tmp_path / "job", build_backend("manual"))
+    page = job["pages"][0]
+    assert (page["form_id"], page["form_page"]) == (form_id, number)
+    found = {f["key"] for f in page["fields"] if f["source"] != "empty"}
+    assert len(found & set(truth)) >= 0.95 * len(truth)
+    assert not found - set(truth)

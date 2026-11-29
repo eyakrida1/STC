@@ -23,24 +23,28 @@ typed by the administrator. For handwriting see `docs/HANDWRITING.md` and `docs/
 
 | Part | Status |
 | --- | --- |
-| Mapped forms | 03, 04, 05, 06, 08, 09, 10, 11 (also reads 07), 12, 13, 14, 15, 16, 17 |
-| **Not** mapped | 01, 02 (reference documents), 18-22 (Word files), 23 (an already completed list, not a blank form) |
+| Mapped forms | 19 forms, 72 pages: 03, 04, 05, 06, 08, 09, 10, 11 (also reads 07), 12-22 |
+| **Not** mapped | 01, 02 (a procedure guide and a flowchart: nothing to fill), 23 (an already completed list, not a blank form) |
+| Table-only second page of 20 and 21 | No printed text: upload it right after page 1, or choose the form |
 | Recognising form and page; rotated pages; several files at once | Measured on artificial scans, see below |
 | Finding written fields and ticked boxes | Measured on artificial scans, see below |
 | Reading handwriting | **Not solved and not measured.** Tesseract is weak even on clean printed field text |
-| Local handwriting server (Surya) | Connection provided; never run with the real model |
+| Local handwriting server (Surya or PaddleOCR) | Connections provided; never run with the real models. See `docs/READERS.md` |
 | Review screen, confirmed-only PDF / Word, JSON, SQLite, event log | Covered by tests |
 
 ### Measurements (artificial scans)
 
 `python tools/evaluate.py` fills the blank pages with computer fonts, tilts, shifts, adds
-noise and turns them, then processes them. On the last full run (3 rounds, 120 pages):
+noise and turns them, then processes them. On the last full run (3 rounds, 216 pages):
 
-- form and page recognised: 120 / 120
-- filled fields detected: 1476 / 1501 (98.3 %). Most misses were short symbols
-  (`-`, `--`) in the competency table of form 11 and the small slips of form 09
-- empty fields wrongly reported as filled: 0 / 2000
-- processing time: about 6 seconds per page on 2 processor cores, without a handwriting reader
+- form and page recognised: 216 / 216 (6 of them table-only pages placed by page order)
+- filled fields detected: 2345 / 2371 (98.9 %). Misses were mostly short symbols in the
+  competency table of form 11, plus a few small boxes in forms 09 and 18
+- empty fields wrongly reported as filled: 0 / 3128
+- processing time: about 5-6 seconds per page on 2 processor cores, without a handwriting reader
+
+Field positions of forms 18-22 come from the PDF files themselves. Print and scan them at
+**100 % size** and check one real printout of each.
 
 **Real paper will be worse.** On a bent, speckled *blank* scan (the second copy of form 07)
 4 of 135 fields were wrongly reported as written. No filled real forms were available.
@@ -61,18 +65,20 @@ noise and turns them, then processes them. On the last full run (3 rounds, 120 p
 
 ```
 app.py                      web app
-src/formmaps.py             every field of every mapped form (edit labels here)
+src/formmaps.py             fields of forms 03-17 (edit labels here)
+src/formmaps_psych.py       fields of forms 18-22
 src/engine.py               page recognition, alignment, ink detection
 src/pipeline.py             files -> reviewable job
 src/export.py               filled PDF, Word, JSON
 src/ocr_backends.py         Tesseract / local handwriting server / manual
 src/validate.py             date, ID, phone and number checks
 src/audit.py                SQLite records and event log
-blank_forms/                upright blank pages (300 dpi)
+blank_forms/                upright blank pages (long side 3508 pixels)
 tools/show_fields.py        draw the field maps on the blank pages
 tools/evaluate.py           measure recognition and detection
 tools/make_demo.py          recreate the sample scans
 tools/handwriting_server.py local model endpoint
+tools/compare_readers.py    score readers on confirmed fields
 tools/export_training_data.py
 tests/                      python -m pytest -q   (pip install pytest)
 out/                        jobs (created when the app runs; contains personal data)
