@@ -3,6 +3,35 @@
 Checked in November 2026. **No real Surya or PaddleOCR model has been run with this
 project**, so everything about accuracy below comes from others' tests.
 
+## Start here: the AI reader built into the app
+
+```bash
+sudo pacman -S llama-cpp ggml-vulkan      # once; ggml-vulkan lets a graphics card help
+bash tools/start_reader.sh                # terminal 1; first start downloads about 3.6 GB
+python app.py                             # terminal 2 (your virtual environment)
+```
+
+The main page says whether the reader is running; *Automatic* then uses it. Model:
+[Nuqta Arabic OCR 4B](https://huggingface.co/SalahALHaismawi/Nuqta-Arabic-OCR-4B-GGUF)
+(Apache 2.0, files from its authors). **It has not been run with this project**; the
+connection was tested against a stand-in server.
+
+What research in November 2026 found:
+
+| Finding | Source |
+| --- | --- |
+| Nuqta 4B: about 11 % character errors on handwritten Arabic lines (KHATT), 28 % on old manuscripts (Muharaf). Authors' own tests; French is not mentioned | [model card](https://huggingface.co/SalahALHaismawi/Nuqta-Arabic-OCR-4B) |
+| Black-and-white conversion, noise removal and contrast boosting made an AI reader worse on handwriting (tested on another model), so the app now sends the grey scan | [arXiv 2608.22366](https://arxiv.org/pdf/2608.22366) |
+| Children's Arabic handwriting remains very hard: even the best model there got about half of the words wrong or worse | [arXiv 2611.32211](https://arxiv.org/html/2611.32211) |
+| Falcon-OCR-Arabic reports good handwriting results, but no downloadable model was found | [TII post](https://huggingface.co/blog/tiiuae/falcon-ocr-arabic) |
+
+Reddit pages could not be searched with the tools used for this research.
+
+Other models in llama.cpp format can be tried with
+`READER_MODEL=user/repo-GGUF:Q4_K_M bash tools/start_reader.sh`; set `OCR_VLM_PROMPT` if the
+model needs different instructions (for example for French). Compare on your own forms with
+`tools/compare_readers.py` (steps below).
+
 ## Short answer
 
 Feasible as a **draft reader that a person confirms**. Not reliable enough to fill

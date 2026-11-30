@@ -33,7 +33,7 @@ from src.audit import database_bytes, init_db, log_event
 from src.engine import IMAGE_TYPES, load_gray, rectify
 from src.export import export_docx, export_filled_pdf, export_json
 from src.formmaps import FORMS
-from src.ocr_backends import build_backend
+from src.ocr_backends import LocalModelBackend, build_backend
 from src.pipeline import new_job_id, process_files, write_job
 from src.validate import check_value
 
@@ -154,7 +154,9 @@ def index():
             except (ValueError, KeyError, OSError):
                 continue
     jobs.sort(key=lambda j: j["created"], reverse=True)
-    return render_template("index.html", jobs=jobs, forms=FORMS.values(), auth_enabled=AUTH_ENABLED,
+    reader = LocalModelBackend()
+    return render_template("index.html", reader_status=reader.status(), reader_name=reader.model,
+                           jobs=jobs, forms=FORMS.values(), auth_enabled=AUTH_ENABLED,
                            has_endpoint=bool(os.environ.get("OCR_ENDPOINT")))
 
 
@@ -180,7 +182,7 @@ def api_process():
             upload.save(path)
             paths.append(path)
         backend = build_backend(request.form.get("backend", "auto")
-                                if request.form.get("backend") in {"auto", "manual", "tesseract", "http"}
+                                if request.form.get("backend") in {"auto", "ai", "manual", "tesseract", "http"}
                                 else "auto")
         process_files(paths, directory, backend, None if form_id == "auto" else form_id, job_id)
     except ValueError as exc:

@@ -9,12 +9,17 @@ machine or private network; only that URL is ever contacted.
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import ipaddress
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
+import time
+import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
@@ -23,45 +28,61 @@ import numpy as np
 from PIL import Image
 
 
-def prepare_crop(crop: np.ndarray) -> np.ndarray:
-    """Upscale and clean a field crop before handing it to an OCR engine."""
+def prepare_natural(crop: np.ndarray, mask: np.ndarray | None = None) -> np.ndarray:
+    """Image for AI readers: the scan itself in grey, cut close to the writing.
+
+    No black-and-white conversion or cleaning: AI readers lose dots and thin
+    strokes that way.
+    """
     if crop.size == 0:
-        return np.full((40, 200), 255, dtype=np.uint8)
-    crop = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-    bg = cv2.GaussianBlur(crop, (0, 0), 15)
-    diff = cv2.absdiff(bg, crop)
-    ink = (diff > 11).astype(np.uint8) * 255
-    # Remove the printed dotted line itself, which otherwise reads as dashes.
-    joined = cv2.morphologyEx(ink, cv2.MORPH_CLOSE,
-                              cv2.getStructuringElement(cv2.MORPH_RECT, (5, 1)))
-    long_strokes = cv2.morphologyEx(joined, cv2.MORPH_OPEN,
-                                    cv2.getStructuringElement(cv2.MORPH_RECT, (35, 1)))
-    clean = cv2.subtract(ink, long_strokes)
-    # Tesseract expects dark ink on a light page.
-    page = cv2.bitwise_not(clean)
-    return cv2.copyMakeBorder(page, 24, 24, 24, 24,
-                              cv2.BORDER_CONSTANT, value=255)
+        return np.full((64, 200), 255, dtype=np.uint8)
+    if mask is not None and mask.any():
+        rows, cols = np.nonzero(mask)
+        crop = crop[max(0, rows.min() - 16): rows.max() + 17,
+                    max(0, cols.min() - 16): cols.max() + 17]
+    pad_y = max(8, (64 - crop.shape[0] + 1) // 2)
+    return cv2.copyMakeBorder(crop, pad_y, pad_y, 8, 8, cv2.BORDER_CONSTANT, value=255)
 
 
 def prepare_mask(mask: np.ndarray) -> np.ndarray:
-    """Use the template-subtracted ink mask: printed rules are already gone."""
+    """Black ink on white, from the template-subtracted mask (printed rules gone)."""
     if mask.size == 0:
-        return np.full((40, 200), 255, dtype=np.uint8)
-    mask = cv2.resize(mask, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST)
-    joined = cv2.morphologyEx(mask, cv2.MORPH_CLOSE,
-                              cv2.getStructuringElement(cv2.MORPH_RECT, (5, 1)))
-    long_strokes = cv2.morphologyEx(joined, cv2.MORPH_OPEN,
-                                    cv2.getStructuringElement(cv2.MORPH_RECT, (45, 1)))
-    clean = cv2.subtract(mask, long_strokes)
-    page = cv2.bitwise_not(clean)
-    return cv2.copyMakeBorder(page, 24, 24, 24, 24,
+        return np.full((64, 200), 255, dtype=np.uint8)
+    return cv2.copyMakeBorder(cv2.bitwise_not(mask), 24, 24, 24, 24,
                               cv2.BORDER_CONSTANT, value=255)
 
 
-def _png(crop: np.ndarray, mask: np.ndarray | None = None) -> bytes:
-    prepared = prepare_mask(mask) if mask is not None else prepare_crop(crop)
+def prepare_gray(crop: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
+    """Image for Tesseract: the added ink in its original grey shades, trimmed.
+
+    A black-and-white, three-times enlarged version loses most Arabic letter shapes.
+    """
+    if crop.size == 0:
+        return np.full((40, 200), 255, dtype=np.uint8)
+    scale = 2.0
+    if mask is not None and mask.any():
+        rows, cols = np.nonzero(mask)
+        near_ink = cv2.dilate(mask, np.ones((5, 5), np.uint8)) > 0
+        crop = np.where(near_ink, crop, 255).astype(np.uint8)
+        crop = crop[max(0, rows.min() - 6): rows.max() + 7, max(0, cols.min() - 6): cols.max() + 7]
+        scale = float(np.clip(90 / (rows.max() - rows.min() + 1), 0.7, 2.3))
+    crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    return cv2.copyMakeBorder(crop, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255)
+
+
+@functools.lru_cache(maxsize=1)
+def tesseract_languages() -> frozenset[str]:
+    try:
+        proc = subprocess.run(["tesseract", "--list-langs"], capture_output=True,
+                              timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return frozenset()
+    return frozenset((proc.stdout + proc.stderr).decode("utf-8", "replace").split())
+
+
+def _png(image: np.ndarray) -> bytes:
     buffer = io.BytesIO()
-    Image.fromarray(prepared).save(buffer, format="PNG")
+    Image.fromarray(image).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -84,22 +105,56 @@ class ManualBackend(Backend):
 
 
 class TesseractBackend(Backend):
+    """Printed or very neat text only.
+
+    Text is read as Arabic; if that is unsure, it is also read as French and the
+    surer answer is kept. Pass lang="num" for dates and numbers. Setting
+    TESSERACT_LANG forces one language setting for everything.
+    """
+
     name = "tesseract"
+    SURE = 0.75
 
     def __init__(self, languages: str | None = None):
-        self.languages = languages or os.environ.get("TESSERACT_LANG", "ara+fra+eng")
+        self.languages = languages or os.environ.get("TESSERACT_LANG", "")
 
     def recognize(self, crop: np.ndarray, lang: str = "ara",
                   field_id: str = "", mask: np.ndarray | None = None) -> dict:
+        installed = tesseract_languages()
+        if not installed:
+            return self._failed("tesseract unavailable")
+        if self.languages:
+            attempts = [self.languages]
+        elif lang == "num" and installed & {"eng", "fra"}:
+            attempts = ["eng" if "eng" in installed else "fra"]
+        elif "ara" not in installed:
+            return self._failed("the Arabic language pack for Tesseract is not installed "
+                                "(package tesseract-data-ara or tesseract-ocr-ara)")
+        else:
+            attempts = ["ara"] + (["fra"] if "fra" in installed else [])
+        png = _png(prepare_gray(crop, mask))
+        best = {"text": "", "confidence": 0.0, "engine": self.name}
+        for languages in attempts:
+            result = self._run(png, languages)
+            if result.get("error"):
+                return result
+            if result["text"] and (not best["text"] or result["confidence"] > best["confidence"]):
+                best = result
+            if best["text"] and best["confidence"] >= self.SURE:
+                break
+        return best
+
+    def _failed(self, message: str) -> dict:
+        return {"text": "", "confidence": 0.0, "engine": self.name, "error": message}
+
+    def _run(self, png: bytes, languages: str) -> dict:
         try:
             proc = subprocess.run(
-                ["tesseract", "stdin", "stdout", "-l", self.languages,
-                 "--psm", "7", "tsv"],
-                input=_png(crop, mask), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                ["tesseract", "stdin", "stdout", "-l", languages, "--psm", "7", "tsv"],
+                input=png, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 timeout=25, check=False)
         except (OSError, subprocess.TimeoutExpired):
-            return {"text": "", "confidence": 0.0, "engine": self.name,
-                    "error": "tesseract unavailable"}
+            return self._failed("tesseract unavailable")
         words: list[tuple[float, str]] = []
         for line in proc.stdout.decode("utf-8", "replace").splitlines()[1:]:
             parts = line.split("\t")
@@ -167,8 +222,8 @@ class HTTPBackend(Backend):
     def recognize(self, crop: np.ndarray, lang: str = "ara",
                   field_id: str = "", mask: np.ndarray | None = None) -> dict:
         payload = json.dumps({
-            "image": base64.b64encode(_png(crop)).decode(),
-            "mask": base64.b64encode(_png(crop, mask)).decode() if mask is not None else None,
+            "image": base64.b64encode(_png(prepare_natural(crop, mask))).decode(),
+            "mask": base64.b64encode(_png(prepare_mask(mask))).decode() if mask is not None else None,
             "lang": lang,
         }).encode()
         request = urllib.request.Request(
@@ -187,9 +242,111 @@ class HTTPBackend(Backend):
                     "error": "handwriting server did not answer correctly"}
 
 
+AI_URL = "http://127.0.0.1:8080"
+# The wording the Nuqta model was trained with (see its model card).
+AI_PROMPT = ("Transcribe the Arabic text in this image exactly as written. Include only the "
+             "diacritics (tashkeel) that are visible in the image.")
+
+
+class LocalModelBackend(Backend):
+    """An AI vision model served by llama.cpp (llama-server) on this network.
+
+    Start it with tools/start_reader.sh.
+    """
+
+    name = "ai"
+
+    def __init__(self, url: str | None = None):
+        self.url = (url or os.environ.get("OCR_VLM_URL") or AI_URL).rstrip("/")
+        if not is_private_endpoint(self.url):
+            raise ValueError("OCR_VLM_URL must be http://localhost or a private IP address")
+        self.prompt = os.environ.get("OCR_VLM_PROMPT") or AI_PROMPT
+        self.timeout = float(os.environ.get("OCR_TIMEOUT", "300"))
+        self.model = ""
+        self.count = self.failures = 0
+
+    @property
+    def label(self) -> str:
+        return f"AI reader ({self.model})" if self.model else "AI reader"
+
+    def _open(self, path: str, payload: dict | None = None, timeout: float = 3) -> dict:
+        request = urllib.request.Request(
+            self.url + path, data=None if payload is None else json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"})
+        # No system proxy and no redirects: the scan must stay on this network.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+        with opener.open(request, timeout=timeout) as response:
+            return json.loads(response.read().decode())
+
+    def status(self) -> str:
+        """"ready", "loading" or "off"."""
+        try:
+            self._open("/health")
+            name = str(self._open("/v1/models")["data"][0]["id"])
+        except urllib.error.HTTPError as exc:
+            return "loading" if exc.code == 503 else "off"
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return "off"
+        self.model = name.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".gguf")[:80]
+        return "ready"
+
+    def recognize(self, crop: np.ndarray, lang: str = "ara",
+                  field_id: str = "", mask: np.ndarray | None = None) -> dict:
+        empty = {"text": "", "confidence": 0.0, "engine": self.name}
+        if self.failures >= 3:          # do not wait again and again for a dead server
+            return {**empty, "error": "the AI reader stopped answering"}
+        image = prepare_natural(crop, mask)
+        data = base64.b64encode(_png(image)).decode()
+        payload = {
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}},
+                {"type": "text", "text": self.prompt}]}],
+            "temperature": 0, "top_k": 1, "max_tokens": 400,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        started = time.monotonic()
+        try:
+            choice = self._open("/v1/chat/completions", payload, self.timeout)["choices"][0]
+            text = choice["message"]["content"] or ""
+            cut_off = choice.get("finish_reason") == "length"
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            self.failures += 1
+            return {**empty, "error": "the AI reader did not answer"}
+        self.failures = 0
+        self.count += 1
+        print(f"AI reader: piece {self.count} read in {time.monotonic() - started:.1f} s",
+              file=sys.stderr, flush=True)
+        text = clean_answer(text)
+        if lang == "num":
+            text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+        # A model can invent or repeat text: flag answers too long for the space.
+        too_long = cut_off or len(text) > 20 + image.size / 350
+        result = {"text": text, "confidence": 0.2 if too_long else 0.5, "engine": self.name}
+        if too_long:
+            result["warning"] = "unusually long for this space: compare it with the scan carefully"
+        return result if text else empty
+
+
+def clean_answer(text: str) -> str:
+    """Drop what is not transcription: thinking blocks, code fences, dotted rules."""
+    text = re.sub(r"<think>.*?</think>", " ", text, flags=re.S)
+    text = re.sub(r"```[a-z]*", " ", text)
+    text = re.sub(r"(?:\.\s?){4,}|…{2,}|_{3,}", " ", text)
+    return " ".join(text.split())
+
+
 def build_backend(name: str | None = None, **kwargs) -> Backend:
     name = (name or os.environ.get("OCR_BACKEND", "auto")).lower()
-    if name == "auto":
+    if name in ("auto", "ai"):
+        reader = LocalModelBackend()
+        status = reader.status()
+        if status == "ready":
+            return reader
+        if status == "loading":
+            raise ValueError("The AI reader is still loading its model. Wait a minute and try again.")
+        if name == "ai":
+            raise ValueError("The AI reader is not running. In a second terminal run: "
+                             "bash tools/start_reader.sh")
         name = "tesseract" if shutil.which("tesseract") else "manual"
     if name == "tesseract":
         return TesseractBackend(**kwargs)

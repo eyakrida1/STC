@@ -6,9 +6,12 @@ import io
 import json
 import random
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pymupdf
 import pytest
 
@@ -210,3 +213,83 @@ def test_psychology_pages_are_recognised(tmp_path, form_id, number):
     found = {f["key"] for f in page["fields"] if f["source"] != "empty"}
     assert len(found & set(truth)) >= 0.95 * len(truth)
     assert not found - set(truth)
+
+
+def test_tesseract_says_when_the_arabic_pack_is_missing(monkeypatch):
+    from src import ocr_backends
+    monkeypatch.delenv("TESSERACT_LANG", raising=False)
+    monkeypatch.setattr(ocr_backends, "tesseract_languages", lambda: frozenset({"eng", "fra"}))
+    result = ocr_backends.TesseractBackend().recognize(np.full((40, 200), 255, np.uint8))
+    assert "Arabic language pack" in result["error"]
+
+
+@pytest.fixture
+def fake_model_server():
+    """Stands in for llama-server: same addresses and answer shapes, no model."""
+    seen = {"health": 200, "answer": "```\nسامي التجريبي ........\n```", "finish": "stop"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, code, body):
+            self.send_response(code)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):
+            if self.path == "/health":
+                self.reply(seen["health"], {})
+            else:
+                self.reply(200, {"data": [{"id": "/models/nuqta-ocr-4b-Q4_K_M.gguf"}]})
+
+        def do_POST(self):
+            seen["request"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.reply(200, {"choices": [{"message": {"content": seen["answer"]},
+                                          "finish_reason": seen["finish"]}]})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    seen["url"] = f"http://127.0.0.1:{server.server_port}"
+    yield seen
+    server.shutdown()
+
+
+def test_automatic_uses_the_ai_reader_when_it_runs(tmp_path, monkeypatch, fake_model_server):
+    monkeypatch.setenv("OCR_VLM_URL", fake_model_server["url"])
+    backend = build_backend("auto")
+    assert backend.name == "ai"
+    path, truth = make_scan(tmp_path, "19", 1, share=1.0)
+    job = process_files([path], tmp_path / "job", backend)
+    assert job["backend"] == "AI reader (nuqta-ocr-4b-Q4_K_M)"
+    read = [f["value"] for f in job["pages"][0]["fields"] if f["source"] == "ocr"]
+    assert len(read) == len(truth) and set(read) == {"سامي التجريبي"}
+    request = fake_model_server["request"]
+    image, text = request["messages"][0]["content"]
+    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+    assert text["text"].startswith("Transcribe the Arabic text")
+    assert request["temperature"] == 0
+
+
+def test_ai_reader_flags_runaway_answers(monkeypatch, fake_model_server):
+    from src.ocr_backends import LocalModelBackend
+    fake_model_server["answer"] = "كلمة " * 200
+    result = LocalModelBackend(fake_model_server["url"]).recognize(np.full((50, 200), 200, np.uint8))
+    assert result["confidence"] < 0.3 and "unusually long" in result["warning"]
+
+
+def test_ai_reader_not_ready_is_said_clearly(monkeypatch, fake_model_server):
+    monkeypatch.setenv("OCR_VLM_URL", fake_model_server["url"])
+    fake_model_server["health"] = 503
+    with pytest.raises(ValueError, match="still loading"):
+        build_backend("auto")
+    monkeypatch.setenv("OCR_VLM_URL", "http://127.0.0.1:9")
+    assert build_backend("auto").name != "ai"
+    with pytest.raises(ValueError, match="not running"):
+        build_backend("ai")
+
+
+def test_ai_reader_refuses_outside_addresses():
+    from src.ocr_backends import LocalModelBackend
+    with pytest.raises(ValueError):
+        LocalModelBackend("http://example.com:8080")

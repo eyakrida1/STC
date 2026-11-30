@@ -2,7 +2,11 @@
 
 ## Why the current reader struggles
 
-The default reader is Tesseract with `ara+fra+eng`. It is built for **printed** text.
+**Use the AI reader first:** `bash tools/start_reader.sh`, explained in `docs/READERS.md`. The
+rest of this page covers other options.
+
+Without it the app uses Tesseract (Arabic, then French if unsure; digits with English), which is
+built for **printed** text.
 The form crops are small (18–40 px high), the scans are faint and speckled, the writing
 crosses dotted rules, and Arabic is right-to-left with connected glyphs. Those four
 things together explain the garbled output you see in review. The field detection and
@@ -23,9 +27,8 @@ python3 tools/handwriting_server.py          # binds 127.0.0.1:8070
 OCR_BACKEND=http OCR_ENDPOINT=http://127.0.0.1:8070/recognize python3 app.py
 ```
 
-`tools/handwriting_server.py` accepts both the raw field crop and the
-template-subtracted ink mask; set `HW_OCR_PREFER_MASK=0` if the model does better on
-the original grayscale crop. It reads Surya's `blocks`
+`tools/handwriting_server.py` receives both the grey field crop and a black-and-white
+ink mask. It uses the grey crop; set `HW_OCR_PREFER_MASK=1` to try the mask. It reads Surya's `blocks`
 output. No scan is sent off the machine.
 
 If Surya is not installed, the same server falls back to Tesseract, so the endpoint

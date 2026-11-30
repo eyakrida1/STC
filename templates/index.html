@@ -53,12 +53,14 @@
       </select></div>
       <div><label for="backend">Text reader</label><select id="backend" name="backend">
         <option value="auto">Automatic</option>
+        <option value="ai">AI reader on this PC</option>
         <option value="manual">I will type the values</option>
         <option value="tesseract">Tesseract (printed text only)</option>
         {% if has_endpoint %}<option value="http">Local handwriting server</option>{% endif %}
       </select></div>
       <button type="submit">Start →</button>
     </form>
+    <div class="note" id="reader-status">{% if reader_status == "ready" %}✅ <b>AI reader running:</b> {{ reader_name }}. <i>Automatic</i> uses it.{% elif reader_status == "loading" %}⏳ <b>AI reader is loading.</b> Wait, then reload this page.{% else %}⚠️ <b>AI reader not running</b>, so <i>Automatic</i> uses a weaker reader that cannot read handwriting. In a second terminal run <code>bash tools/start_reader.sh</code>, then reload this page.{% endif %}</div>
     <div class="steps">
       <div class="step"><b>01 · MATCH</b><span>Each page is matched to its blank form, even if it is turned or slightly tilted.</span></div>
       <div class="step"><b>02 · DETECT</b><span>Only areas that differ from the blank form are treated as written fields or ticks.</span></div>

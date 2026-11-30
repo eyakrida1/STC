@@ -28,7 +28,8 @@ typed by the administrator. For handwriting see `docs/HANDWRITING.md` and `docs/
 | Table-only second page of 20 and 21 | No printed text: upload it right after page 1, or choose the form |
 | Recognising form and page; rotated pages; several files at once | Measured on artificial scans, see below |
 | Finding written fields and ticked boxes | Measured on artificial scans, see below |
-| Reading handwriting | **Not solved and not measured.** Tesseract is weak even on clean printed field text |
+| Reading handwriting | **Not solved and not measured.** **Not measured.** Start the AI reader (`bash tools/start_reader.sh`, see `docs/READERS.md`). Without it, Tesseract is used, which reads printed text only |
+| AI reader (llama.cpp with Nuqta Arabic OCR) | Connected and tested with a stand-in; not yet run with the real model |
 | Local handwriting server (Surya or PaddleOCR) | Connections provided; never run with the real models. See `docs/READERS.md` |
 | Review screen, confirmed-only PDF / Word, JSON, SQLite, event log | Covered by tests |
 
@@ -70,14 +71,15 @@ src/formmaps_psych.py       fields of forms 18-22
 src/engine.py               page recognition, alignment, ink detection
 src/pipeline.py             files -> reviewable job
 src/export.py               filled PDF, Word, JSON
-src/ocr_backends.py         Tesseract / local handwriting server / manual
+src/ocr_backends.py         AI reader / Tesseract / handwriting server / manual
 src/validate.py             date, ID, phone and number checks
 src/audit.py                SQLite records and event log
 blank_forms/                upright blank pages (long side 3508 pixels)
 tools/show_fields.py        draw the field maps on the blank pages
 tools/evaluate.py           measure recognition and detection
 tools/make_demo.py          recreate the sample scans
-tools/handwriting_server.py local model endpoint
+tools/start_reader.sh       starts the AI reader
+tools/handwriting_server.py endpoint for Surya or PaddleOCR
 tools/compare_readers.py    score readers on confirmed fields
 tools/export_training_data.py
 tests/                      python -m pytest -q   (pip install pytest)

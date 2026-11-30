@@ -32,7 +32,7 @@ from PIL import Image
 
 app = Flask(__name__)
 ENGINE = os.environ.get("HW_OCR_ENGINE", "auto").lower()
-PREFER_MASK = os.environ.get("HW_OCR_PREFER_MASK", "1") == "1"
+PREFER_MASK = os.environ.get("HW_OCR_PREFER_MASK", "0") == "1"
 HOST = os.environ.get("HW_OCR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("HW_OCR_PORT", "8070"))
 

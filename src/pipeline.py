@@ -24,13 +24,19 @@ def new_job_id() -> str:
 
 def _read_field(backend: Backend, ink: PageInk, field: dict, segments: list[int], uid: str) -> dict:
     texts, scores, errors = [], [], []
+    numeric = field["type"] in ("date", "number", "cin", "phone") or (
+        field["kind"] == "code" and all(o["value"].isdigit() for o in field["options"]))
+    lang = "num" if numeric and backend.name in ("tesseract", "ai") else "ara"
+    warnings = []
     for index in segments:
         crop, mask = segment_crop(ink, field, index)
         pieces = text_lines(crop, mask) if field["kind"] == "box" else [(crop, mask)]
         for piece, piece_mask in pieces:
-            result = backend.recognize(piece, "ara", uid, piece_mask)
+            result = backend.recognize(piece, lang, uid, piece_mask)
             if result.get("error"):
                 errors.append(result["error"])
+            if result.get("warning"):
+                warnings.append(result["warning"])
             if result.get("text", "").strip():
                 texts.append(result["text"].strip())
                 scores.append(float(result.get("confidence", 0.0)))
@@ -40,7 +46,7 @@ def _read_field(backend: Backend, ink: PageInk, field: dict, segments: list[int]
         if value not in {option["value"] for option in field["options"]}:
             value = ""          # never guess an option the form does not have
     return {"value": value, "confidence": round(sum(scores) / len(scores), 3) if value and scores else 0.0,
-            "errors": errors}
+            "errors": errors, "warnings": warnings[:1]}
 
 
 def _field_entry(page_number: int, field: dict) -> dict:
@@ -106,6 +112,7 @@ def process_page(scan, number: int, directory: Path, backend: Backend,
                 entry.update(value=read["value"], confidence=read["confidence"],
                              source="ocr" if read["value"] else "unread")
                 entry["issues"] = check_value(entry, read["value"])[1] if read["value"] else []
+                entry["issues"] += read["warnings"]
                 if read["errors"]:
                     entry["issues"].append("reader error: " + read["errors"][0])
         page["fields"].append(entry)
@@ -131,7 +138,7 @@ def process_files(paths: list[str | Path], directory: str | Path, backend: Backe
             pages.append(page)
         sources.append(Path(path).name)
     job = {"job_id": job_id or new_job_id(), "created": datetime.now(timezone.utc).isoformat(),
-           "source_files": sources, "backend": backend.name, "pages": pages,
+           "source_files": sources, "backend": getattr(backend, "label", backend.name), "pages": pages,
            "warnings": warnings_for(pages)}
     write_job(job, directory)
     return job
