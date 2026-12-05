@@ -58,6 +58,8 @@
         <option value="tesseract">Tesseract (printed text only)</option>
         {% if has_endpoint %}<option value="http">Local handwriting server</option>{% endif %}
       </select></div>
+      <div><label><input type="checkbox" name="allow_training" value="1"> These scans may be used to improve the reader</label>
+        <small style="display:block;color:#667">Tick only for invented data or when written consent exists. Child data needs the guardian's consent and the judge's authorisation. Off = nothing is ever exported for training.</small></div>
       <button type="submit">Start →</button>
     </form>
     <div class="note" id="reader-status">{% if reader_status == "ready" %}✅ <b>AI reader running:</b> {{ reader_name }}. <i>Automatic</i> uses it.{% elif reader_status == "loading" %}⏳ <b>AI reader is loading.</b> Wait, then reload this page.{% else %}⚠️ <b>AI reader not running</b>, so <i>Automatic</i> uses a weaker reader that cannot read handwriting. In a second terminal run <code>bash tools/start_reader.sh</code>, then reload this page.{% endif %}</div>
@@ -74,7 +76,7 @@
     {% if jobs %}
     <div style="overflow-x:auto"><table><thead><tr><th>Date (UTC)</th><th>Files</th><th>Forms</th><th>Pages</th><th>Fields found</th><th>To check</th><th></th></tr></thead><tbody>
       {% for job in jobs %}
-      <tr><td>{{ job.created }}</td><td>{{ job.files }}</td><td dir="auto">{{ job.forms }}</td><td>{{ job.pages }}</td><td>{{ job.found }}</td><td>{{ job.waiting }}</td><td><a href="/review/{{ job.job_id }}">Open →</a></td></tr>
+      <tr><td>{{ job.created }}</td><td>{{ job.files }}</td><td dir="auto">{{ job.forms }}</td><td>{{ job.pages }}</td><td>{{ job.found }}</td><td>{{ job.waiting }}{% if job.doubtful %} <b style="color:#b3261e">({{ job.doubtful }} doubtful)</b>{% endif %}</td><td><a href="/review/{{ job.job_id }}">Open →</a></td></tr>
       {% endfor %}
     </tbody></table></div>
     {% else %}<div class="empty">No scans processed yet. Upload one above, or try a test page from <code>samples/</code>.</div>{% endif %}

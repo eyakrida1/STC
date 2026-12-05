@@ -28,7 +28,7 @@ typed by the administrator. For handwriting see `docs/HANDWRITING.md` and `docs/
 | Table-only second page of 20 and 21 | No printed text: upload it right after page 1, or choose the form |
 | Recognising form and page; rotated pages; several files at once | Measured on artificial scans, see below |
 | Finding written fields and ticked boxes | Measured on artificial scans, see below |
-| Reading handwriting | **Not solved and not measured.** **Not measured.** Start the AI reader (`bash tools/start_reader.sh`, see `docs/READERS.md`). Without it, Tesseract is used, which reads printed text only |
+| Reading handwriting | **Not solved and not measured.** Measure it with your own forms first: `docs/MEASURE_AND_IMPROVE.md`. Start the AI reader (`bash tools/start_reader.sh`, see `docs/READERS.md`). Without it, Tesseract is used, which reads printed text only |
 | AI reader (llama.cpp with Nuqta Arabic OCR) | Connected and tested with a stand-in; not yet run with the real model |
 | Local handwriting server (Surya or PaddleOCR) | Connections provided; never run with the real models. See `docs/READERS.md` |
 | Review screen, confirmed-only PDF / Word, JSON, SQLite, event log | Covered by tests |

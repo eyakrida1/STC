@@ -27,6 +27,10 @@ What research in November 2026 found:
 
 Reddit pages could not be searched with the tools used for this research.
 
+How to measure the reader on your own forms and improve it step by step (test set,
+settings to compare, second reader, fine-tuning, data protection) is in
+`docs/MEASURE_AND_IMPROVE.md`.
+
 Other models in llama.cpp format can be tried with
 `READER_MODEL=user/repo-GGUF:Q4_K_M bash tools/start_reader.sh`; set `OCR_VLM_PROMPT` if the
 model needs different instructions (for example for French). Compare on your own forms with
@@ -83,7 +87,8 @@ advice; ask your legal contact or the INPDP.
 ## How to decide (a small trial)
 
 1. Fill some blank forms with invented names, by hand, by several people.
-2. Scan them, run the app with the **manual** reader and type the true values.
+2. Scan them, run the app with the **manual** reader, tick "These scans may be used to
+   improve the reader" (invented data only) and type the true values.
 3. `python3 tools/export_training_data.py`
 4. Start one server per reader:
 

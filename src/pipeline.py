@@ -16,6 +16,8 @@ from .ocr_backends import Backend, build_backend
 from .validate import check_value
 
 READ_KINDS = {"line", "box", "comb", "code"}
+# Below this reader confidence a value is shown as "check carefully".
+DOUBT_BELOW = 0.45
 
 
 def new_job_id() -> str:
@@ -32,11 +34,11 @@ def _read_field(backend: Backend, ink: PageInk, field: dict, segments: list[int]
         crop, mask = segment_crop(ink, field, index)
         pieces = text_lines(crop, mask) if field["kind"] == "box" else [(crop, mask)]
         for piece, piece_mask in pieces:
-            result = backend.recognize(piece, lang, uid, piece_mask)
+            result = backend.recognize(piece, lang, uid, piece_mask, field["kind"])
             if result.get("error"):
                 errors.append(result["error"])
-            if result.get("warning"):
-                warnings.append(result["warning"])
+            for flag in result.get("flags") or ([result["warning"]] if result.get("warning") else []):
+                warnings.append(flag)
             if result.get("text", "").strip():
                 texts.append(result["text"].strip())
                 scores.append(float(result.get("confidence", 0.0)))
@@ -46,14 +48,15 @@ def _read_field(backend: Backend, ink: PageInk, field: dict, segments: list[int]
         if value not in {option["value"] for option in field["options"]}:
             value = ""          # never guess an option the form does not have
     return {"value": value, "confidence": round(sum(scores) / len(scores), 3) if value and scores else 0.0,
-            "errors": errors, "warnings": warnings[:1]}
+            "errors": errors, "warnings": list(dict.fromkeys(warnings))[:2]}
 
 
 def _field_entry(page_number: int, field: dict) -> dict:
     entry = {"id": f"p{page_number}.{field['key']}", "key": field["key"], "kind": field["kind"],
              "label": field["label"], "french": field.get("french", ""), "group": field["group"],
              "type": field["type"], "value": [] if field["kind"] == "checks" else "",
-             "confidence": 0.0, "source": "empty", "reviewed": False, "issues": []}
+             "confidence": 0.0, "source": "empty", "reviewed": False, "issues": [],
+             "doubtful": False}
     if field["kind"] == "checks":
         entry["multi"] = field["multi"]
         entry["options"] = [o["value"] for o in field["options"]]
@@ -111,8 +114,14 @@ def process_page(scan, number: int, directory: Path, backend: Backend,
                 read = _read_field(backend, ink, field, found["segments"], entry["id"])
                 entry.update(value=read["value"], confidence=read["confidence"],
                              source="ocr" if read["value"] else "unread")
-                entry["issues"] = check_value(entry, read["value"])[1] if read["value"] else []
+                entry["issues"] = []
+                if read["value"]:
+                    tidy, entry["issues"] = check_value(entry, read["value"])
+                    if not entry["issues"]:
+                        entry["value"] = tidy         # e.g. 5/3/2021 -> 05/03/2021
                 entry["issues"] += read["warnings"]
+                entry["doubtful"] = bool(entry["issues"] or read["errors"]) or (
+                    bool(read["value"]) and read["confidence"] < DOUBT_BELOW)
                 if read["errors"]:
                     entry["issues"].append("reader error: " + read["errors"][0])
         page["fields"].append(entry)
@@ -120,8 +129,14 @@ def process_page(scan, number: int, directory: Path, backend: Backend,
 
 
 def process_files(paths: list[str | Path], directory: str | Path, backend: Backend | None = None,
-                  form_id: str | None = None, job_id: str | None = None) -> dict:
-    """Process one or several scan files into a job stored in `directory`."""
+                  form_id: str | None = None, job_id: str | None = None,
+                  allow_training: bool = False) -> dict:
+    """Process one or several scan files into a job stored in `directory`.
+
+    allow_training records that the administrator confirmed the scan may be used
+    to improve the reader (written consent, or invented data). Nothing is exported
+    for training without it.
+    """
     backend = backend or build_backend()
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -138,7 +153,7 @@ def process_files(paths: list[str | Path], directory: str | Path, backend: Backe
             pages.append(page)
         sources.append(Path(path).name)
     job = {"job_id": job_id or new_job_id(), "created": datetime.now(timezone.utc).isoformat(),
-           "source_files": sources, "backend": getattr(backend, "label", backend.name), "pages": pages,
+           "source_files": sources, "allow_training": bool(allow_training), "backend": getattr(backend, "label", backend.name), "pages": pages,
            "warnings": warnings_for(pages)}
     write_job(job, directory)
     return job

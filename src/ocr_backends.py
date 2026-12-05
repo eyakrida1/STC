@@ -27,21 +27,49 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .reading import (EASTERN_DIGITS, difference, looks_repetitive, size_problem,
+                      token_confidence)
 
-def prepare_natural(crop: np.ndarray, mask: np.ndarray | None = None) -> np.ndarray:
+
+PREP_MODES = ("raw", "sharp", "clean")
+
+
+def prepare_natural(crop: np.ndarray, mask: np.ndarray | None = None,
+                    mode: str = "raw", upscale: float = 1.0) -> np.ndarray:
     """Image for AI readers: the scan itself in grey, cut close to the writing.
 
-    No black-and-white conversion or cleaning: AI readers lose dots and thin
-    strokes that way.
+    No black-and-white conversion and no denoising: AI readers lose the dots and
+    thin strokes that tell Arabic letters apart. Modes (compare them with
+    tools/compare_readers.py before changing the default):
+
+    raw    the scan as it is (default)
+    sharp  a mild unsharp mask, the only cleaning step a study found to help
+    clean  grey shades kept only near the added ink, so printed rules are gone
     """
     if crop.size == 0:
         return np.full((64, 200), 255, dtype=np.uint8)
     if mask is not None and mask.any():
         rows, cols = np.nonzero(mask)
+        if mode == "clean":
+            near_ink = cv2.dilate(mask, np.ones((7, 7), np.uint8)) > 0
+            crop = np.where(near_ink, crop, 255).astype(np.uint8)
         crop = crop[max(0, rows.min() - 16): rows.max() + 17,
                     max(0, cols.min() - 16): cols.max() + 17]
+    if mode == "sharp":
+        blurred = cv2.GaussianBlur(crop, (0, 0), 1.5)
+        crop = cv2.addWeighted(crop, 1.5, blurred, -0.5, 0)
+    if upscale and abs(upscale - 1.0) > 0.01:
+        crop = cv2.resize(crop, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC)
     pad_y = max(8, (64 - crop.shape[0] + 1) // 2)
     return cv2.copyMakeBorder(crop, pad_y, pad_y, 8, 8, cv2.BORDER_CONSTANT, value=255)
+
+
+def ink_extent(mask: np.ndarray | None) -> tuple[int, int]:
+    """(width, height) in pixels of the added ink in a field crop."""
+    if mask is None or not mask.any():
+        return 0, 0
+    rows, cols = np.nonzero(mask)
+    return int(cols.max() - cols.min() + 1), int(rows.max() - rows.min() + 1)
 
 
 def prepare_mask(mask: np.ndarray) -> np.ndarray:
@@ -90,7 +118,8 @@ class Backend:
     name = "base"
 
     def recognize(self, crop: np.ndarray, lang: str = "ara",
-                  field_id: str = "", mask: np.ndarray | None = None) -> dict:
+                  field_id: str = "", mask: np.ndarray | None = None,
+                  kind: str = "line") -> dict:
         raise NotImplementedError
 
 
@@ -100,7 +129,8 @@ class ManualBackend(Backend):
     name = "manual"
 
     def recognize(self, crop: np.ndarray, lang: str = "ara",
-                  field_id: str = "", mask: np.ndarray | None = None) -> dict:
+                  field_id: str = "", mask: np.ndarray | None = None,
+                  kind: str = "line") -> dict:
         return {"text": "", "confidence": 0.0, "engine": self.name}
 
 
@@ -119,7 +149,8 @@ class TesseractBackend(Backend):
         self.languages = languages or os.environ.get("TESSERACT_LANG", "")
 
     def recognize(self, crop: np.ndarray, lang: str = "ara",
-                  field_id: str = "", mask: np.ndarray | None = None) -> dict:
+                  field_id: str = "", mask: np.ndarray | None = None,
+                  kind: str = "line") -> dict:
         installed = tesseract_languages()
         if not installed:
             return self._failed("tesseract unavailable")
@@ -220,7 +251,8 @@ class HTTPBackend(Backend):
             raise ValueError("OCR_ENDPOINT must be http://localhost or a private IP address")
 
     def recognize(self, crop: np.ndarray, lang: str = "ara",
-                  field_id: str = "", mask: np.ndarray | None = None) -> dict:
+                  field_id: str = "", mask: np.ndarray | None = None,
+                  kind: str = "line") -> dict:
         payload = json.dumps({
             "image": base64.b64encode(_png(prepare_natural(crop, mask))).decode(),
             "mask": base64.b64encode(_png(prepare_mask(mask))).decode() if mask is not None else None,
@@ -246,28 +278,54 @@ AI_URL = "http://127.0.0.1:8080"
 # The wording the Nuqta model was trained with (see its model card).
 AI_PROMPT = ("Transcribe the Arabic text in this image exactly as written. Include only the "
              "diacritics (tashkeel) that are visible in the image.")
+DIGITS_HINT = " The text is a number, date or phone number written with digits."
+# Digits, date and phone separators, or nothing: a grammar keeps a model from adding words.
+DIGITS_GRAMMAR = r'root ::= [0-9٠-٩۰-۹./:+ -]{0,24}'
+# A field rarely needs more than a few dozen words; a hard limit stops loops.
+MAX_TOKENS = {"comb": 32, "code": 16, "line": 96, "box": 128}
+# Two readings that differ by more than this share of their letters are flagged.
+DISAGREE = 0.35
 
 
 class LocalModelBackend(Backend):
     """An AI vision model served by llama.cpp (llama-server) on this network.
 
-    Start it with tools/start_reader.sh.
+    Start it with tools/start_reader.sh. Options (environment variable or argument):
+
+    OCR_VLM_PREP      raw | sharp | clean: how the crop is prepared (default raw)
+    OCR_VLM_UPSCALE   enlarge crops by this factor (default 1)
+    OCR_VLM_GRAMMAR   1: digit fields may only contain digits and separators
+    OCR_VLM_URL2      a second, smaller reader (tools/start_reader.sh small);
+                      fields where the two disagree are flagged for review
     """
 
     name = "ai"
 
-    def __init__(self, url: str | None = None):
+    def __init__(self, url: str | None = None, prep: str | None = None,
+                 upscale: float | None = None, grammar: bool | None = None,
+                 second: str | None = None):
         self.url = (url or os.environ.get("OCR_VLM_URL") or AI_URL).rstrip("/")
         if not is_private_endpoint(self.url):
             raise ValueError("OCR_VLM_URL must be http://localhost or a private IP address")
         self.prompt = os.environ.get("OCR_VLM_PROMPT") or AI_PROMPT
         self.timeout = float(os.environ.get("OCR_TIMEOUT", "300"))
+        self.prep = prep or os.environ.get("OCR_VLM_PREP", "raw")
+        if self.prep not in PREP_MODES:
+            raise ValueError("OCR_VLM_PREP must be one of: " + ", ".join(PREP_MODES))
+        self.upscale = float(upscale if upscale is not None else os.environ.get("OCR_VLM_UPSCALE", "1"))
+        self.grammar = (os.environ.get("OCR_VLM_GRAMMAR") == "1") if grammar is None else grammar
+        self.second: LocalModelBackend | None = None
+        second = os.environ.get("OCR_VLM_URL2") if second is None else second
+        if second:
+            self.second = LocalModelBackend(second, prep=self.prep, upscale=self.upscale,
+                                            grammar=self.grammar, second="")
         self.model = ""
         self.count = self.failures = 0
 
     @property
     def label(self) -> str:
-        return f"AI reader ({self.model})" if self.model else "AI reader"
+        name = f"AI reader ({self.model})" if self.model else "AI reader"
+        return name + (" + second reader" if self.second else "")
 
     def _open(self, path: str, payload: dict | None = None, timeout: float = 3) -> dict:
         request = urllib.request.Request(
@@ -288,27 +346,52 @@ class LocalModelBackend(Backend):
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return "off"
         self.model = name.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".gguf")[:80]
+        if self.second and self.second.status() != "ready":
+            self.second = None           # a missing second reader must not stop the first
         return "ready"
 
-    def recognize(self, crop: np.ndarray, lang: str = "ara",
-                  field_id: str = "", mask: np.ndarray | None = None) -> dict:
-        empty = {"text": "", "confidence": 0.0, "engine": self.name}
-        if self.failures >= 3:          # do not wait again and again for a dead server
-            return {**empty, "error": "the AI reader stopped answering"}
-        image = prepare_natural(crop, mask)
+    def _ask(self, image: np.ndarray, lang: str, kind: str) -> dict:
+        """One question to the model. Returns text, finish reason and token probabilities."""
+        numeric = lang == "num"
         data = base64.b64encode(_png(image)).decode()
         payload = {
             "messages": [{"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}},
-                {"type": "text", "text": self.prompt}]}],
-            "temperature": 0, "top_k": 1, "max_tokens": 400,
+                {"type": "text", "text": self.prompt + (DIGITS_HINT if numeric else "")}]}],
+            "temperature": 0, "top_k": 1, "max_tokens": MAX_TOKENS.get(kind, 96),
+            "logprobs": True,
             "chat_template_kwargs": {"enable_thinking": False},
         }
+        if numeric and self.grammar:
+            payload["grammar"] = DIGITS_GRAMMAR
+        try:
+            reply = self._open("/v1/chat/completions", payload, self.timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (400, 422, 500) or not ("grammar" in payload or "logprobs" in payload):
+                raise
+            # This llama.cpp build refuses an option: drop it and carry on without it.
+            payload.pop("grammar", None)
+            payload.pop("logprobs", None)
+            self.grammar = False
+            reply = self._open("/v1/chat/completions", payload, self.timeout)
+        choice = reply["choices"][0]
+        try:
+            logprobs = [float(t["logprob"]) for t in choice["logprobs"]["content"]]
+        except (KeyError, TypeError, ValueError):
+            logprobs = []
+        return {"text": choice["message"]["content"] or "",
+                "cut_off": choice.get("finish_reason") == "length", "logprobs": logprobs}
+
+    def recognize(self, crop: np.ndarray, lang: str = "ara",
+                  field_id: str = "", mask: np.ndarray | None = None,
+                  kind: str = "line") -> dict:
+        empty = {"text": "", "confidence": 0.0, "engine": self.name}
+        if self.failures >= 3:          # do not wait again and again for a dead server
+            return {**empty, "error": "the AI reader stopped answering"}
+        image = prepare_natural(crop, mask, self.prep, self.upscale)
         started = time.monotonic()
         try:
-            choice = self._open("/v1/chat/completions", payload, self.timeout)["choices"][0]
-            text = choice["message"]["content"] or ""
-            cut_off = choice.get("finish_reason") == "length"
+            answer = self._ask(image, lang, kind)
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             self.failures += 1
             return {**empty, "error": "the AI reader did not answer"}
@@ -316,15 +399,53 @@ class LocalModelBackend(Backend):
         self.count += 1
         print(f"AI reader: piece {self.count} read in {time.monotonic() - started:.1f} s",
               file=sys.stderr, flush=True)
-        text = clean_answer(text)
-        if lang == "num":
-            text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
-        # A model can invent or repeat text: flag answers too long for the space.
-        too_long = cut_off or len(text) > 20 + image.size / 350
-        result = {"text": text, "confidence": 0.2 if too_long else 0.5, "engine": self.name}
-        if too_long:
-            result["warning"] = "unusually long for this space: compare it with the scan carefully"
+        raw = clean_answer(answer["text"])
+        text = raw.translate(EASTERN_DIGITS) if lang == "num" else raw
+        mean, lowest = token_confidence(answer["logprobs"])
+        # Without token probabilities there is no real estimate: stay neutral.
+        confidence = round(0.5 * mean + 0.5 * lowest, 3) if answer["logprobs"] else 0.5
+        extent = ink_extent(mask)
+        if extent == (0, 0):                     # no ink mask: judge by the whole crop
+            extent = (image.shape[1], image.shape[0])
+        flags = self._flags(text, lang, extent, answer["cut_off"])
+        alt = ""
+        if self.second and text:
+            try:
+                alt = clean_answer(self.second._ask(image, lang, kind)["text"])
+                if lang == "num":
+                    alt = alt.translate(EASTERN_DIGITS)
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                alt = ""
+            if alt and difference(text, alt) > DISAGREE:
+                flags.append(f"the second reader read «{alt}»: compare with the scan")
+        if flags:
+            confidence = min(confidence, 0.2)
+        result = {"text": text, "confidence": confidence, "engine": self.name}
+        if flags:
+            result["warning"] = flags[0]
+            result["flags"] = flags
+        if alt:
+            result["alt"] = alt
         return result if text else empty
+
+    @staticmethod
+    def _flags(text: str, lang: str, extent: tuple[int, int], cut_off: bool) -> list[str]:
+        """What looks wrong with an answer. Only a screen: a person still decides."""
+        flags = []
+        if not text:
+            return flags
+        width, height = extent
+        if cut_off:
+            flags.append("the reader ran out of space: the answer may be cut off or repeating")
+        elif lang != "num" and looks_repetitive(text):
+            flags.append("the answer repeats itself: compare it with the scan carefully")
+        else:
+            problem = size_problem(text, width, height)
+            if problem:
+                flags.append(f"the answer is {problem}: compare it with the scan carefully")
+        if lang == "num" and re.search(r"[^\W\d_]", text):
+            flags.append("letters in a field that should hold digits")
+        return flags
 
 
 def clean_answer(text: str) -> str:

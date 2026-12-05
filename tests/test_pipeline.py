@@ -275,7 +275,7 @@ def test_ai_reader_flags_runaway_answers(monkeypatch, fake_model_server):
     from src.ocr_backends import LocalModelBackend
     fake_model_server["answer"] = "كلمة " * 200
     result = LocalModelBackend(fake_model_server["url"]).recognize(np.full((50, 200), 200, np.uint8))
-    assert result["confidence"] < 0.3 and "unusually long" in result["warning"]
+    assert result["confidence"] < 0.3 and "repeats itself" in result["warning"]
 
 
 def test_ai_reader_not_ready_is_said_clearly(monkeypatch, fake_model_server):

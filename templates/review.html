@@ -43,6 +43,7 @@
   .badge{font-size:11px;border-radius:999px;padding:3px 9px;height:max-content;white-space:nowrap;font-weight:700;background:#eef1f5;color:var(--muted)}
   .badge.done{background:#e5f5ed;color:var(--ok)}
   .badge.waiting{background:#fff2dc;color:var(--warn)}
+  .badge.doubtful{background:#fde9e9;color:var(--bad)}
   .badge.unread{background:#fde9e9;color:var(--bad)}
   .crops img{display:block;max-width:100%;max-height:190px;margin:7px 0 0 auto;border:1px solid var(--line);border-radius:6px}
   .body{display:flex;gap:8px;margin-top:8px;align-items:flex-start}
@@ -167,7 +168,7 @@ function editor(f) {
 function row(f) {
   const [control, read] = editor(f);
   const kind = f.reviewed ? ['done', 'confirmed'] : f.source === 'unread' ? ['unread', 'type it in'] :
-    f.source === 'empty' ? ['', 'looks empty'] : ['waiting', 'check'];
+    f.source === 'empty' ? ['', 'looks empty'] : f.doubtful ? ['doubtful', 'check carefully'] : ['waiting', 'check'];
   const node = el('div', {class: 'field' + (f.id === state.selected ? ' selected' : ''), 'data-id': f.id},
     el('div', {class: 'head'},
       el('div', {class: 'label'}, f.label, ...(f.french ? [el('small', {}, f.french)] : [])),
@@ -191,7 +192,8 @@ function row(f) {
 function list() {
   const p = page();
   const filters = {found: ['Found on scan', f => f.source !== 'empty' || hasValue(f)],
-                   todo: ['To check', f => status(f) === 'waiting'], all: ['All fields', () => true]};
+                   todo: ['To check', f => status(f) === 'waiting'],
+                   doubtful: ['Doubtful', f => status(f) === 'waiting' && f.doubtful], all: ['All fields', () => true]};
   $('filters').replaceChildren(...Object.entries(filters).map(([key, [name, test]]) => el('button', {
     class: 'light' + (key === state.filter ? ' active' : ''), onclick: () => { state.filter = key; list(); }
   }, `${name} (${p.fields.filter(test).length})`)));

@@ -141,7 +141,8 @@ def job_summary(job: dict) -> dict:
     return {"job_id": job["job_id"], "created": job["created"][:16].replace("T", " "),
             "files": ", ".join(job["source_files"]), "forms": "، ".join(forms),
             "pages": len(job["pages"]), "found": len(found),
-            "waiting": sum(not f["reviewed"] for f in found)}
+            "waiting": sum(not f["reviewed"] for f in found),
+            "doubtful": sum(f.get("doubtful", False) and not f["reviewed"] for f in found)}
 
 
 @app.route("/")
@@ -184,7 +185,8 @@ def api_process():
         backend = build_backend(request.form.get("backend", "auto")
                                 if request.form.get("backend") in {"auto", "ai", "manual", "tesseract", "http"}
                                 else "auto")
-        process_files(paths, directory, backend, None if form_id == "auto" else form_id, job_id)
+        process_files(paths, directory, backend, None if form_id == "auto" else form_id, job_id,
+                      allow_training=request.form.get("allow_training") == "1")
     except ValueError as exc:
         shutil.rmtree(directory, ignore_errors=True)
         return jsonify({"error": str(exc)}), 400
